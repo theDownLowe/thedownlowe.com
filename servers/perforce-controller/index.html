@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Perforce Server</title>
+<style>
+  :root {
+    --bg: #0f1216; --panel: #181d24; --line: #262d37; --text: #e6e9ee; --muted: #8b95a5;
+    --green: #3fb950; --amber: #d29922; --red: #f85149; --blue: #58a6ff;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 640px; margin: 0 auto; padding: 32px 16px 64px; }
+  h1 { font-size: 1.4rem; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 24px; font-size: .9rem; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+          padding: 20px; margin-bottom: 16px; }
+  .card h2 { font-size: .8rem; letter-spacing: .08em; text-transform: uppercase;
+             color: var(--muted); margin: 0 0 12px; font-weight: 600; }
+  .status { display: flex; align-items: center; gap: 12px; font-size: 1.25rem; font-weight: 600; }
+  .dot { width: 14px; height: 14px; border-radius: 50%; background: var(--muted); flex: none; }
+  .dot.online { background: var(--green); box-shadow: 0 0 10px var(--green); }
+  .dot.busy { background: var(--amber); animation: pulse 1.2s infinite; }
+  .dot.offline { background: var(--red); }
+  @keyframes pulse { 50% { opacity: .35; } }
+  .detail { color: var(--muted); font-size: .9rem; margin-top: 6px; min-height: 1.4em; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  code.addr, pre.cmds { background: #0b0e12; border: 1px solid var(--line); border-radius: 8px; }
+  code.addr { padding: 6px 10px; }
+  pre.cmds { margin: 12px 0 0; padding: 10px 12px; overflow-x: auto; font: 13px/1.45 ui-monospace, SFMono-Regular, Consolas, monospace; }
+  button { font: inherit; border: 1px solid var(--line); background: #222a34; color: var(--text);
+           padding: 8px 14px; border-radius: 8px; cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--blue); }
+  button:disabled { opacity: .4; cursor: not-allowed; }
+  button.start { background: #1f6f33; border-color: #2a8a42; }
+  button.stop { background: #7a2a26; border-color: #a03b36; }
+  input[type=number], input[type=password] { font: inherit; background: #0b0e12; color: var(--text);
+           border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+  input[type=number] { width: 90px; }
+  input[type=password] { flex: 1; min-width: 180px; }
+  .msg { min-height: 1.4em; margin-top: 10px; font-size: .9rem; color: var(--muted); }
+  .msg.err { color: var(--red); } .msg.ok { color: var(--green); }
+  .hint { color: var(--muted); font-size: .85rem; margin-top: 8px; }
+  footer { color: var(--muted); font-size: .8rem; text-align: center; margin-top: 24px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Perforce</h1>
+  <p class="sub">Server controller &middot; <span id="updated">connecting&hellip;</span></p>
+
+  <section class="card">
+    <h2>Status</h2>
+    <div class="status"><span class="dot" id="dot"></span><span id="state">Checking&hellip;</span></div>
+    <div class="detail" id="detail"></div>
+    <div class="row" id="adminActions" style="margin-top:16px" hidden>
+      <button id="btnStart" class="start" type="button" disabled>Start server</button>
+      <button id="btnStop" class="stop" type="button" disabled>Stop server</button>
+    </div>
+    <div class="msg" id="actionMsg" role="status"></div>
+  </section>
+
+  <section class="card">
+    <h2>Connect</h2>
+    <div class="row">
+      <code class="addr" id="addr">&mdash;</code>
+      <button id="copyAddr" type="button">Copy</button>
+    </div>
+    <pre class="cmds" id="cmds">p4 set P4PORT=ssl:perforce.thedownlowe.com:1666
+p4 trust
+p4 login</pre>
+    <div class="hint">Run <code>p4 trust</code> once on a new machine. The server is case-sensitive. It is offline until someone starts it, and the name picks up the new address about a minute after boot.</div>
+  </section>
+
+  <section class="card" id="hoursCard" hidden>
+    <h2>Auto-stop</h2>
+    <div class="row">
+      <label for="hours">Stop the server</label>
+      <input type="number" id="hours" min="0" max="24" step="1" disabled>
+      <span>hours after it starts</span>
+      <button id="btnHours" type="button" disabled>Save</button>
+    </div>
+    <div class="hint">0 leaves it running until you stop it. The longest timer is 24 hours. Changing this applies to the current boot.</div>
+    <div class="msg" id="hoursMsg" role="status"></div>
+  </section>
+
+  <section class="card" id="credCard" hidden>
+    <h2>Super user</h2>
+    <div class="row">
+      <code class="addr" id="superUser">&mdash;</code>
+      <code class="addr" id="password">&mdash;</code>
+      <button id="copyPass" type="button">Copy password</button>
+    </div>
+    <div class="hint" id="passHint">Use this for <code>p4 login</code>. New users are created by the super user with <code>p4 user -f name</code>.</div>
+  </section>
+
+  <section class="card" id="authCard">
+    <h2>Controls</h2>
+    <div class="row" id="lockedRow">
+      <input type="password" id="key" placeholder="Admin key" autocomplete="current-password" spellcheck="false">
+      <button id="btnUnlock" type="button">Unlock</button>
+    </div>
+    <div class="row" id="unlockedRow" hidden>
+      <span>Controls unlocked on this device.</span>
+      <button id="btnLock" type="button">Lock</button>
+    </div>
+    <div class="msg" id="authMsg" role="status"></div>
+  </section>
+
+  <footer>Status refreshes every 10 seconds while this tab is open.</footer>
+</main>
+<script>
+"use strict";
+const API = "https://ynnitslznt43globekyra7yaea0oijri.lambda-url.us-west-2.on.aws".replace(/\/+$/, "");
+const POLL_MS = 10000;
+const KEY_STORE = "p4-admin-key";
+
+const $ = (id) => document.getElementById(id);
+let adminKey = localStorage.getItem(KEY_STORE) || "";
+let timer = null;
+let busy = false;
+let acting = false;
+let hoursDirty = false;
+let last = null;
+
+async function api(path, { method = "GET", body } = {}) {
+  const headers = {};
+  if (adminKey) headers["x-admin-key"] = adminKey;
+  if (body) headers["content-type"] = "application/json";
+  const res = await fetch(API + path, {
+    method, headers, cache: "no-store",
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(data.message || res.statusText);
+    err.status = res.status;
+    throw err;
+  }
+  return data;
+}
+
+function setMsg(el, text, kind) {
+  el.textContent = text || "";
+  el.className = "msg" + (kind ? " " + kind : "");
+}
+
+function remaining(iso) {
+  if (!iso) return "";
+  const mins = Math.floor((new Date(iso).getTime() - Date.now()) / 60000);
+  if (mins <= 0) return "less than a minute";
+  const h = Math.floor(mins / 60), m = mins % 60;
+  return h ? `${h}h ${m}m` : `${m}m`;
+}
+
+function hoursPhrase(n) {
+  if (!n) return "it stays on until someone stops it";
+  return `it turns itself off ${n} hour${n === 1 ? "" : "s"} after it starts`;
+}
+
+function phase(s) {
+  const hours = s.stopAfterHours;
+  switch (s.state) {
+    case "stopped":
+      return { dot: "offline", label: "Offline",
+               detail: "The server is stopped. After it starts, " + hoursPhrase(hours) + "." };
+    case "stopping":
+      return { dot: "busy", label: "Stopping\u2026", detail: "Perforce is shutting down." };
+    case "pending":
+      return { dot: "busy", label: "Starting\u2026", detail: "Booting the machine. This usually takes about a minute." };
+    case "running":
+      if (s.p4dUp) {
+        const left = hours ? `Stops in ${remaining(s.stopsAt)}.` : "Stays on until someone stops it.";
+        return { dot: "online", label: "Online", detail: left };
+      }
+      return { dot: "busy", label: "Starting\u2026", detail: "Machine is up. Perforce is starting." };
+    default:
+      return { dot: "busy", label: s.state, detail: "" };
+  }
+}
+
+function render(s) {
+  last = s;
+  const authed = !!s.authorized;
+  const p = phase(s);
+  $("dot").className = "dot " + p.dot;
+  $("state").textContent = p.label;
+  $("detail").textContent = p.detail;
+  $("addr").textContent = s.address || "\u2014";
+  if (s.address) {
+    $("cmds").textContent = `p4 set P4PORT=${s.address}\np4 trust\np4 login`;
+  }
+
+  if (!hoursDirty && document.activeElement !== $("hours") && s.stopAfterHours != null) {
+    $("hours").value = s.stopAfterHours;
+  }
+
+  $("adminActions").hidden = !authed;
+  $("hoursCard").hidden = !authed;
+  $("credCard").hidden = !authed;
+  $("lockedRow").hidden = authed;
+  $("unlockedRow").hidden = !authed;
+  if (adminKey && !authed) setMsg($("authMsg"), "That key was not accepted.", "err");
+  else if (authed) setMsg($("authMsg"), "");
+
+  $("superUser").textContent = s.superUser || "\u2014";
+  $("password").textContent = authed ? (s.password || "Not ready yet") : "\u2014";
+  $("passHint").hidden = !authed;
+  if (authed) {
+    $("passHint").textContent = s.password
+      ? "Use this with p4 login. Create another user from a logged-in super session with: p4 user -f name"
+      : "The password shows up here after the first boot finishes.";
+  }
+
+  $("hours").disabled = !authed;
+  $("btnHours").disabled = !authed || acting;
+  $("btnStart").disabled = !authed || acting || s.state !== "stopped";
+  $("btnStop").disabled = !authed || acting || !["running", "pending"].includes(s.state);
+  $("copyPass").disabled = !authed || !s.password;
+  $("updated").textContent = "updated " + new Date().toLocaleTimeString();
+}
+
+async function poll() {
+  if (busy) return;
+  busy = true;
+  try {
+    render(await api("/status"));
+  } catch (e) {
+    $("updated").textContent = "can't reach the controller (" + e.message + ")";
+  } finally {
+    busy = false;
+  }
+}
+
+function schedule() {
+  clearInterval(timer);
+  timer = setInterval(() => { if (!document.hidden) poll(); }, POLL_MS);
+}
+
+async function act(path, body, msgEl, okText) {
+  acting = true;
+  if (last) render(last);
+  setMsg(msgEl, "Working\u2026");
+  try {
+    const r = await api(path, { method: "POST", body });
+    setMsg(msgEl, okText || r.message, "ok");
+  } catch (e) {
+    if (e.status === 401) {
+      adminKey = "";
+      localStorage.removeItem(KEY_STORE);
+      setMsg(msgEl, "Key rejected. Unlock again.", "err");
+    } else {
+      setMsg(msgEl, e.message, "err");
+    }
+  } finally {
+    acting = false;
+    await poll();
+  }
+}
+
+function copyText(text, button) {
+  const original = button.textContent;
+  navigator.clipboard.writeText(text).then(
+    () => { button.textContent = "Copied"; },
+    () => { button.textContent = "Press Ctrl+C"; }
+  );
+  setTimeout(() => { button.textContent = original; }, 1500);
+}
+
+$("btnStart").onclick = () => act("/start", null, $("actionMsg"), "Starting. The address updates about a minute after boot.");
+$("btnStop").onclick = () => {
+  if (confirm("Stop the server? Perforce shuts down before the machine powers off.")) {
+    act("/stop", null, $("actionMsg"), "Stopping.");
+  }
+};
+$("btnHours").onclick = async () => {
+  const v = Number($("hours").value);
+  if (!Number.isInteger(v) || v < 0 || v > 24) {
+    setMsg($("hoursMsg"), "Enter a whole number from 0 to 24.", "err");
+    return;
+  }
+  const ok = v === 0 ? "Auto-stop is off." : `Saved: ${v} hour${v === 1 ? "" : "s"}.`;
+  await act("/config", { stopAfterHours: v }, $("hoursMsg"), ok);
+  hoursDirty = false;
+};
+$("hours").oninput = () => { hoursDirty = true; };
+$("copyAddr").onclick = () => copyText($("addr").textContent, $("copyAddr"));
+$("copyPass").onclick = () => copyText($("password").textContent, $("copyPass"));
+$("btnUnlock").onclick = async () => {
+  adminKey = $("key").value.trim();
+  if (!adminKey) return;
+  localStorage.setItem(KEY_STORE, adminKey);
+  $("key").value = "";
+  await poll();
+  if (!last || !last.authorized) localStorage.removeItem(KEY_STORE);
+};
+$("key").onkeydown = (e) => { if (e.key === "Enter") $("btnUnlock").click(); };
+$("btnLock").onclick = () => {
+  adminKey = "";
+  localStorage.removeItem(KEY_STORE);
+  $("password").textContent = "\u2014";
+  poll();
+};
+document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
+
+poll();
+schedule();
+</script>
+</body>
+</html>
