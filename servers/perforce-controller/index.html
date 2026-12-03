@@ -60,6 +60,7 @@
     <div class="row" id="adminActions" style="margin-top:16px" hidden>
       <button id="btnStart" class="start" type="button" disabled>Start server</button>
       <button id="btnStop" class="stop" type="button" disabled>Stop server</button>
+      <button id="btnExtend" type="button" disabled>Extend</button>
     </div>
     <div class="msg" id="actionMsg" role="status"></div>
   </section>
@@ -84,7 +85,7 @@ p4 login</pre>
       <span>hours after it starts</span>
       <button id="btnHours" type="button" disabled>Save</button>
     </div>
-    <div class="hint">0 leaves it running until you stop it. The longest timer is 24 hours. Changing this applies to the current boot.</div>
+    <div class="hint">0 leaves it running until you stop it. The longest timer is 24 hours. Extend starts that countdown over from now.</div>
     <div class="msg" id="hoursMsg" role="status"></div>
   </section>
 
@@ -220,6 +221,7 @@ function render(s) {
   $("btnHours").disabled = !authed || acting;
   $("btnStart").disabled = !authed || acting || s.state !== "stopped";
   $("btnStop").disabled = !authed || acting || !["running", "pending"].includes(s.state);
+  $("btnExtend").disabled = !authed || acting || s.state !== "running" || !s.stopAfterHours;
   $("copyPass").disabled = !authed || !s.password;
   $("updated").textContent = "updated " + new Date().toLocaleTimeString();
 }
@@ -272,6 +274,11 @@ function copyText(text, button) {
 }
 
 $("btnStart").onclick = () => act("/start", null, $("actionMsg"), "Starting. The address updates about a minute after boot.");
+$("btnExtend").onclick = () => {
+  const hours = last && last.stopAfterHours;
+  const ok = hours ? `Timer reset. It stops in ${hours} hour${hours === 1 ? "" : "s"}.` : "Timer reset.";
+  act("/extend", null, $("actionMsg"), ok);
+};
 $("btnStop").onclick = () => {
   if (confirm("Stop the server? Perforce shuts down before the machine powers off.")) {
     act("/stop", null, $("actionMsg"), "Stopping.");
