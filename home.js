@@ -51,18 +51,10 @@
   @keyframes drift { to { transform: translate3d(3%, -4%, 0) rotate(6deg) scale(1.08); } }
   main { position:relative; z-index:1; max-width:1040px; margin:0 auto; padding:9vh 20px 64px; }
   header { text-align:center; margin-bottom:40px; }
-  .eyebrow { display:inline-flex; gap:8px; align-items:center; padding:5px 12px; border:1px solid var(--line);
-             border-radius:999px; font-size:.78rem; color:var(--muted); background:rgba(255,255,255,.03);
-             backdrop-filter:blur(8px); }
-  .eyebrow i { width:7px; height:7px; border-radius:50%; background:#3fb950; box-shadow:0 0 10px #3fb950; }
   h1 { margin:18px 0 8px; font-size:clamp(2.4rem,7vw,4.6rem); line-height:1.05; letter-spacing:-.03em; font-weight:800; }
   h1 .grad { background:linear-gradient(100deg,#a78bfa,#38bdf8 45%,#f472b6 90%); background-size:200% 100%;
              -webkit-background-clip:text; background-clip:text; color:transparent; animation:shine 8s linear infinite; }
   @keyframes shine { to { background-position:-200% 0; } }
-  .tag { margin:0 auto; max-width:34rem; color:var(--muted); min-height:1.5em; }
-  .tag .cursor { display:inline-block; width:2px; height:1em; margin-left:2px; vertical-align:-2px; background:var(--muted);
-                 animation:blink 1s steps(1) infinite; }
-  @keyframes blink { 50% { opacity:0; } }
   .search { position:relative; max-width:440px; margin:28px auto 0; }
   .search input { width:100%; font:inherit; color:var(--text); padding:13px 46px 13px 44px; border-radius:14px;
                   border:1px solid var(--line); background:rgba(255,255,255,.04); backdrop-filter:blur(10px);
@@ -104,7 +96,7 @@
   .empty.show { display:block; }
   footer { position:relative; z-index:1; text-align:center; padding:0 20px 36px; color:var(--muted); font-size:.8rem; }
   @media (prefers-reduced-motion: reduce) {
-    .aurora, h1 .grad, .tag .cursor { animation:none; }
+    .aurora, h1 .grad { animation:none; }
     .card { animation:none; opacity:1; translate:0 0; transition:border-color .2s; }
   }`;
   const style = document.createElement('style');
@@ -178,11 +170,9 @@
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">' +
     '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>');
 
-  const tag = el('p', { className: 'tag' });
   const header = el('header', {},
-    el('span', { className: 'eyebrow' }, el('i'), 'All systems up'),
     Object.assign(el('h1'), { innerHTML: 'the<span class="grad">downlowe</span>.com' }),
-    tag, search);
+    search);
 
   const cards = [];
   let n = 0;
@@ -206,28 +196,8 @@
   });
 
   const empty = el('p', { className: 'empty', textContent: 'Nothing here. Maybe it hasn’t been built yet.' });
-  const footer = el('footer', { textContent: `© ${new Date().getFullYear()} The Lowes` });
+  const footer = el('footer', { textContent: 'Built by AI, Orchestrated by TheDownLowe' });
   document.body.append(el('main', {}, header, ...sections, empty), footer);
-
-  /* typewriter tagline */
-  const lines = ['What are you doing here?', 'Pick a place to go.', 'Movies, games and servers, all in one spot.'];
-  if (reduceMotion) {
-    tag.textContent = lines[1];
-  } else {
-    const caret = el('span', { className: 'cursor' });
-    let li = 0, ci = 0, del = false;
-    const tick = () => {
-      const t = lines[li];
-      ci += del ? -1 : 1;
-      tag.textContent = t.slice(0, ci);
-      tag.append(caret);
-      let wait = del ? 28 : 55;
-      if (!del && ci === t.length) { wait = 1800; del = true; }
-      else if (del && ci === 0) { del = false; li = (li + 1) % lines.length; wait = 350; }
-      setTimeout(tick, wait);
-    };
-    tick();
-  }
 
   /* spotlight + tilt */
   if (finePointer) {
