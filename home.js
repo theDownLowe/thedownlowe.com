@@ -117,7 +117,26 @@
   .tools svg { width:14px; height:14px; }
   .tools button[aria-busy="true"] svg { animation:spin .8s linear infinite; }
   @keyframes spin { to { rotate:360deg; } }
-  @media (max-width:560px) { .tools .when { display:none; } }  .card.hide { display:none; }
+  @media (max-width:560px) { .tools .when { display:none; } }  .card.live { cursor:pointer; }
+  .card .stretch { position:absolute; inset:0; border-radius:inherit; z-index:1; }
+  .card .stretch:focus-visible { outline:2px solid hsl(var(--h) 95% 70%); outline-offset:3px; }
+  /* let clicks fall through the content to the stretched link; only controls stay clickable */
+  .card.live > *:not(.stretch):not(.actions):not(.amsg) { pointer-events:none; }
+  .card.live .top > * { pointer-events:none; }
+  .actions { position:relative; z-index:2; display:flex; transform:translateZ(40px); }
+  .actions[hidden], .amsg:empty { display:none; }
+  .actions button { font:inherit; font-size:.82rem; font-weight:650; cursor:pointer; padding:7px 14px; border-radius:10px;
+                    color:var(--text); border:1px solid var(--line); background:rgba(255,255,255,.06);
+                    transition:background .2s, border-color .2s, opacity .2s; }
+  .actions button[data-mode="start"] { background:rgb(74 222 128 / .14); border-color:rgb(74 222 128 / .45); color:#86efac; }
+  .actions button[data-mode="start"]:hover:not(:disabled) { background:rgb(74 222 128 / .24); }
+  .actions button[data-mode="stop"] { background:rgb(248 113 113 / .12); border-color:rgb(248 113 113 / .4); color:#fca5a5; }
+  .actions button[data-mode="stop"]:hover:not(:disabled) { background:rgb(248 113 113 / .22); }
+  .actions button:focus-visible { outline:2px solid #fff; outline-offset:2px; }
+  .actions button:disabled { opacity:.55; cursor:default; }
+  .actions button[aria-busy="true"] { cursor:progress; }
+  .amsg { position:relative; z-index:2; margin:0; font-size:.78rem; color:var(--muted); transform:translateZ(10px); }
+  .amsg[data-kind="err"] { color:#fca5a5; }  .card.hide { display:none; }
   .empty { display:none; text-align:center; color:var(--muted); margin-top:48px; }
   .empty.show { display:block; }
   footer { position:relative; z-index:1; text-align:center; padding:0 20px 36px; color:var(--muted); font-size:.8rem; }
@@ -275,14 +294,65 @@
   // Controllers are Lambda functions, so the first call after idle can be slow
   // (cold start). Allow plenty of time and retry once before calling a server
   // unreachable; until then keep showing whatever the tile already says.
-  const fetchStatus = async (kind) => {
+  // Admin keys are saved by the /servers/ pages in localStorage (same origin),
+  // so anyone already unlocked there gets start/stop here too. The controller
+  // is the source of truth: buttons only show when it reports authorized.
+  const KEY_STORE = { p4: 'p4-admin-key', gtnh: 'gtnh-admin-key' };
+  const adminKey = (kind) => { try { return localStorage.getItem(KEY_STORE[kind]) || ''; } catch { return ''; } };
+
+  const api = async (kind, path, { method = 'GET' } = {}) => {
     const ctl = new AbortController();
     const t = setTimeout(() => ctl.abort(), TIMEOUT_MS);
     try {
-      const res = await fetch(`${API[kind]}/status`, { cache: 'no-store', signal: ctl.signal });
-      if (!res.ok) throw new Error(String(res.status));
-      return await res.json();
+      const key = adminKey(kind);
+      const res = await fetch(`${API[kind]}${path}`, {
+        method, cache: 'no-store', signal: ctl.signal, headers: key ? { 'x-admin-key': key } : {},
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw Object.assign(new Error(data.message || String(res.status)), { status: res.status });
+      return data;
     } finally { clearTimeout(t); }
+  };
+  const fetchStatus = (kind) => api(kind, '/status');
+
+  // Start/stop live in one contextual button so the tile never shows a
+  // control that can't be used right now.
+  const paintActions = (w) => {
+    const s = w.data, ok = !!(s && s.authorized);
+    w.actions.hidden = !ok;
+    if (!ok) return;
+    const state = s.state;
+    const stoppable = state === 'running' || state === 'pending';
+    const mode = state === 'stopped' ? 'start' : stoppable ? 'stop' : 'wait';
+    w.btn.dataset.mode = mode;
+    w.btn.disabled = w.acting || mode === 'wait';
+    w.btn.ariaBusy = String(!!w.acting);
+    w.btn.textContent = w.acting ? (mode === 'stop' ? 'Stopping…' : 'Starting…')
+      : mode === 'start' ? 'Start server' : mode === 'stop' ? 'Stop server' : 'Please wait…';
+    w.btn.ariaLabel = `${w.btn.textContent} (${w.name})`;
+  };
+
+  const act = async (w) => {
+    const mode = w.btn.dataset.mode;
+    if (w.acting || (mode !== 'start' && mode !== 'stop')) return;
+    if (mode === 'stop') {
+      const p = w.data && w.data.server && w.data.server.players;
+      const warn = p && p.online > 0 ? `${p.online} player${p.online === 1 ? ' is' : 's are'} online and will be disconnected. ` : '';
+      if (!confirm(`${warn}Stop ${w.name}?`)) return;
+    }
+    w.acting = true; w.msg.textContent = ''; w.msg.dataset.kind = '';
+    paintActions(w);
+    try {
+      await api(w.kind, `/${mode}`, { method: 'POST' });
+      w.msg.textContent = mode === 'start' ? 'Starting. This can take a few minutes.' : 'Stopping.';
+    } catch (e) {
+      if (e.status === 401) { try { localStorage.removeItem(KEY_STORE[w.kind]); } catch {} }
+      w.msg.textContent = e.status === 401 ? 'Key rejected. Unlock it again on the server page.' : (e.message || 'Something went wrong.');
+      w.msg.dataset.kind = 'err';
+    } finally {
+      w.acting = false;
+      watch();   // recheck now and keep watching while it starts or stops
+    }
   };
 
   const checkOne = async (w) => {
@@ -294,10 +364,14 @@
       try { data = await fetchStatus(w.kind); }
       catch { data = await fetchStatus(w.kind); }   // one immediate retry
       const v = INTERPRET[w.kind](data);
+      w.data = data;
       paintStatus(w, v);
+      paintActions(w);
       return v.tone;
     } catch {
+      w.data = null;
       paintStatus(w, { tone: 'unknown', label: 'Unreachable', detail: 'Couldn’t reach the controller' });
+      paintActions(w);
       return 'unknown';
     } finally { clearTimeout(slow); }
   };
@@ -334,7 +408,9 @@
   const sections = SECTIONS.map((s) => {
     const grid = el('div', { className: 'grid' });
     for (const it of s.items) {
-      const card = el('a', { className: 'card', href: it.path });
+      // Cards with controls can't be one big <a> (buttons can't live inside links),
+      // so they get a stretched link overlay instead.
+      const card = it.status ? el('div', { className: 'card live' }) : el('a', { className: 'card', href: it.path });
       card.style.setProperty('--h', it.hue);
       card.style.setProperty('--d', `${120 + n++ * 70}ms`);
       const top = el('div', { className: 'top' }, el('div', { className: 'icon', textContent: it.icon, ariaHidden: 'true' }));
@@ -344,9 +420,17 @@
         const detail = el('p', { className: 'sdetail' });
         top.append(pill);
         extra.push(detail);
-        watched.push({ kind: it.status, name: it.name, pill, detail });
+        const btn = el('button', { type: 'button' });
+        const msg = el('p', { className: 'amsg', role: 'status' });
+        const actions = el('div', { className: 'actions' }, btn);
+        actions.hidden = true;
+        extra.push(actions, msg);
+        const w = { kind: it.status, name: it.name, pill, detail, btn, msg, actions, data: null };
+        btn.addEventListener('click', () => act(w));
+        watched.push(w);
         paintStatus({ pill, detail }, { tone: 'checking', label: 'Checking…', detail: '' });
       }
+      if (it.status) card.append(el('a', { className: 'stretch', href: it.path, ariaLabel: `Open ${it.name}` }));
       card.append(
         top,
         el('h3', { textContent: it.name }),
@@ -399,7 +483,7 @@
   };
   input.addEventListener('input', applyFilter);
   input.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') { const first = cards.find((c) => !c.classList.contains('hide')); if (first) first.click(); }
+    if (e.key === 'Enter') { const first = cards.find((c) => !c.classList.contains('hide')); if (first) (first.querySelector('.stretch') || first).click(); }
     if (e.key === 'Escape') { input.value = ''; applyFilter(); input.blur(); }
   });
   addEventListener('keydown', (e) => {
