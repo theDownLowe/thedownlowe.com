@@ -23,9 +23,9 @@
     {
       title: 'Servers',
       items: [
-        { name: 'GT: New Horizons', path: '/servers/minecraft-gtnh/', icon: '⛏️', hue: 135,
+        { name: 'GT: New Horizons', path: '/servers/minecraft-gtnh/', icon: '⛏️', hue: 135, status: 'gtnh',
           desc: 'Start, stop and check the Minecraft server.' },
-        { name: 'Perforce', path: '/servers/perforce-controller/', icon: '🗄️', hue: 210,
+        { name: 'Perforce', path: '/servers/perforce-controller/', icon: '🗄️', hue: 210, status: 'p4',
           desc: 'Spin up the Perforce server on demand.' },
       ],
     },
@@ -66,7 +66,7 @@
   section { margin-top:36px; }
   section h2 { display:flex; align-items:center; gap:12px; margin:0 0 14px; font-size:.78rem; font-weight:600;
                letter-spacing:.14em; text-transform:uppercase; color:var(--muted); }
-  section h2::after { content:""; flex:1; height:1px; background:linear-gradient(90deg,var(--line),transparent); }
+  section h2::after { content:""; flex:1; order:0; height:1px; background:linear-gradient(90deg,var(--line),transparent); }
   .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(240px,1fr)); gap:16px; perspective:1000px; }
   .card { --h:265; --mx:50%; --my:50%; position:relative; display:flex; flex-direction:column; gap:10px; padding:20px;
           min-height:150px; border-radius:18px; text-decoration:none; color:inherit; isolation:isolate;
@@ -91,12 +91,38 @@
   .path { display:flex; justify-content:space-between; align-items:center; font:12px ui-monospace,Consolas,monospace; color:var(--muted); }
   .arrow { transition:transform .25s, color .25s; }
   .card:hover .arrow, .card:focus-visible .arrow { transform:translateX(4px); color:hsl(var(--h) 95% 75%); }
-  .card.hide { display:none; }
+  .top { display:flex; justify-content:space-between; align-items:flex-start; gap:10px; }
+  .pill { --t:138,148,168; display:inline-flex; align-items:center; gap:7px; max-width:100%; padding:4px 10px 4px 9px;
+          border-radius:999px; font-size:.75rem; font-weight:600; line-height:1.3; white-space:nowrap;
+          color:rgb(var(--t)); background:rgb(var(--t) / .12); border:1px solid rgb(var(--t) / .35);
+          transform:translateZ(30px); }
+  .pill i { width:8px; height:8px; border-radius:50%; background:rgb(var(--t)); flex:none; }
+  .pill[data-tone="online"] { --t:74,222,128; }
+  .pill[data-tone="online"] i { box-shadow:0 0 8px rgb(var(--t) / .9); }
+  .pill[data-tone="busy"] { --t:251,191,36; }
+  .pill[data-tone="busy"] i { animation:pulse 1.2s ease-in-out infinite; }
+  .pill[data-tone="offline"] { --t:148,158,178; }
+  .pill[data-tone="unknown"] { --t:248,113,113; }
+  .pill[data-tone="checking"] i { animation:pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity:.3; } }
+  .sdetail { margin:-2px 0 0; min-height:1.3em; font-size:.8rem; color:var(--muted); transform:translateZ(10px); }
+  .tools { order:1; display:flex; align-items:center; gap:10px; margin-left:auto; text-transform:none; letter-spacing:0; font-weight:500; }
+  .tools .when { font-size:.78rem; color:var(--muted); font-variant-numeric:tabular-nums; }
+  .tools button { display:inline-flex; align-items:center; gap:7px; font:inherit; font-size:.8rem; font-weight:600; color:var(--text);
+                  padding:6px 12px; border-radius:10px; cursor:pointer; border:1px solid var(--line);
+                  background:rgba(255,255,255,.05); transition:border-color .2s, background .2s; }
+  .tools button:hover:not(:disabled) { border-color:rgba(167,139,250,.6); background:rgba(167,139,250,.12); }
+  .tools button:focus-visible { outline:2px solid #a78bfa; outline-offset:2px; }
+  .tools button:disabled { cursor:progress; opacity:.7; }
+  .tools svg { width:14px; height:14px; }
+  .tools button[aria-busy="true"] svg { animation:spin .8s linear infinite; }
+  @keyframes spin { to { rotate:360deg; } }
+  @media (max-width:560px) { .tools .when { display:none; } }  .card.hide { display:none; }
   .empty { display:none; text-align:center; color:var(--muted); margin-top:48px; }
   .empty.show { display:block; }
   footer { position:relative; z-index:1; text-align:center; padding:0 20px 36px; color:var(--muted); font-size:.8rem; }
   @media (prefers-reduced-motion: reduce) {
-    .aurora, h1 .grad { animation:none; }
+    .aurora, h1 .grad, .pill i, .tools svg { animation:none !important; }
     .card { animation:none; opacity:1; translate:0 0; transition:border-color .2s; }
   }`;
   const style = document.createElement('style');
@@ -174,6 +200,121 @@
     Object.assign(el('h1'), { innerHTML: 'the<span class="grad">downlowe</span>.com' }),
     search);
 
+  /* ---------- live server status ----------
+   * Calls the same /status endpoints as the pages under /servers/.
+   * Polls every POLL_MS for WATCH_MS, then pauses. While a server is
+   * starting or stopping it keeps going (up to MAX_WATCH_MS) so the tile
+   * reaches its final state without the user babysitting it. */
+  const API = {
+    p4: 'https://ynnitslznt43globekyra7yaea0oijri.lambda-url.us-west-2.on.aws',
+    gtnh: 'https://nzasjzruos2pzdfjgidabxvrdm0yucll.lambda-url.us-west-2.on.aws',
+  };
+  const POLL_MS = 10000, WATCH_MS = 2 * 60000, MAX_WATCH_MS = 10 * 60000, TIMEOUT_MS = 8000;
+
+  const span = (iso, dir) => {
+    const mins = Math.floor((dir * (new Date(iso).getTime() - Date.now())) / 60000);
+    if (!iso || mins < 1) return 'under a minute';
+    const h = Math.floor(mins / 60), m = mins % 60;
+    return h ? `${h}h ${m}m` : `${m}m`;
+  };
+
+  // Turn each controller's response into { tone, label, detail }.
+  // tone: online | busy | offline | unknown
+  const INTERPRET = {
+    p4(s) {
+      switch (s.state) {
+        case 'stopped': return { tone: 'offline', label: 'Offline', detail: 'Stopped' };
+        case 'stopping': return { tone: 'busy', label: 'Stopping…', detail: 'Shutting down' };
+        case 'pending': return { tone: 'busy', label: 'Starting…', detail: 'Booting the machine' };
+        case 'running':
+          if (s.p4dUp) {
+            return { tone: 'online', label: 'Online',
+              detail: s.stopAfterHours && s.stopsAt ? `Stops in ${span(s.stopsAt, 1)}` : 'Stays on until stopped' };
+          }
+          return { tone: 'busy', label: 'Starting…', detail: 'Machine is up, Perforce is starting' };
+        default: return { tone: 'busy', label: String(s.state || 'Unknown'), detail: '' };
+      }
+    },
+    gtnh(s) {
+      switch (s.state) {
+        case 'stopped': return { tone: 'offline', label: 'Offline', detail: 'Stopped' };
+        case 'stopping': return { tone: 'busy', label: 'Stopping…', detail: 'Saving the world' };
+        case 'pending': return { tone: 'busy', label: 'Starting…', detail: 'Booting the machine' };
+        case 'running': {
+          const sv = s.server || {};
+          if (sv.up) {
+            const p = sv.players;
+            return { tone: 'online', label: 'Online',
+              detail: p ? `${p.online} / ${p.max} player${p.max === 1 ? '' : 's'}` : 'Up' };
+          }
+          return { tone: 'busy', label: 'Loading…', detail: 'Modpack loading, 3–6 minutes' };
+        }
+        default: return { tone: 'busy', label: String(s.state || 'Unknown'), detail: '' };
+      }
+    },
+  };
+
+  const paintStatus = ({ pill, detail }, v) => {
+    pill.dataset.tone = v.tone;
+    pill.lastChild.textContent = v.label;
+    detail.textContent = v.detail;
+  };
+
+  const watched = [];
+  const refreshBtn = el('button', { type: 'button', ariaBusy: 'false' });
+  refreshBtn.insertAdjacentHTML('afterbegin',
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/></svg>');
+  const refreshLabel = el('span', { textContent: 'Refresh' });
+  refreshBtn.append(refreshLabel);
+  const when = el('span', { className: 'when', ariaLive: 'polite' });
+  const tools = el('span', { className: 'tools' }, when, refreshBtn);
+
+  let timer = 0, startedAt = 0, inflight = false, paused = false;
+
+  const checkOne = async (w) => {
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), TIMEOUT_MS);
+    try {
+      const res = await fetch(`${API[w.kind]}/status`, { cache: 'no-store', signal: ctl.signal });
+      if (!res.ok) throw new Error(String(res.status));
+      const v = INTERPRET[w.kind](await res.json());
+      paintStatus(w, v);
+      return v.tone;
+    } catch {
+      paintStatus(w, { tone: 'unknown', label: 'Unreachable', detail: 'Couldn’t reach the controller' });
+      return 'unknown';
+    } finally { clearTimeout(t); }
+  };
+
+  const setWhen = (paused) => {
+    const t = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+    when.textContent = `Updated ${t} · ${paused ? 'auto-refresh paused' : 'rechecking every 10s'}`;
+  };
+
+  const check = async () => {
+    if (inflight) return;
+    inflight = true;
+    refreshBtn.disabled = true; refreshBtn.ariaBusy = 'true'; refreshLabel.textContent = 'Checking…';
+    const tones = await Promise.all(watched.map(checkOne));
+    inflight = false;
+    refreshBtn.disabled = false; refreshBtn.ariaBusy = 'false'; refreshLabel.textContent = 'Refresh';
+
+    const transitional = tones.includes('busy');
+    const limit = startedAt + (transitional ? MAX_WATCH_MS : WATCH_MS);
+    const more = Date.now() + POLL_MS < limit;
+    paused = !more;
+    setWhen(paused);
+    clearTimeout(timer);
+    if (more) timer = setTimeout(() => (document.hidden ? ((paused = true), setWhen(true)) : check()), POLL_MS);
+  };
+
+  const watch = () => { startedAt = Date.now(); clearTimeout(timer); check(); };
+  refreshBtn.addEventListener('click', watch);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && !inflight && paused) watch();
+  });
+
   const cards = [];
   let n = 0;
   const sections = SECTIONS.map((s) => {
@@ -182,22 +323,36 @@
       const card = el('a', { className: 'card', href: it.path });
       card.style.setProperty('--h', it.hue);
       card.style.setProperty('--d', `${120 + n++ * 70}ms`);
+      const top = el('div', { className: 'top' }, el('div', { className: 'icon', textContent: it.icon, ariaHidden: 'true' }));
+      const extra = [];
+      if (it.status) {
+        const pill = el('span', { className: 'pill', ariaLive: 'polite' }, el('i', { ariaHidden: 'true' }), el('span'));
+        const detail = el('p', { className: 'sdetail' });
+        top.append(pill);
+        extra.push(detail);
+        watched.push({ kind: it.status, name: it.name, pill, detail });
+        paintStatus({ pill, detail }, { tone: 'checking', label: 'Checking…', detail: '' });
+      }
       card.append(
-        el('div', { className: 'icon', textContent: it.icon, ariaHidden: 'true' }),
+        top,
         el('h3', { textContent: it.name }),
         el('p', { textContent: it.desc }),
+        ...extra,
         el('div', { className: 'path' }, el('span', { textContent: it.path }), el('span', { className: 'arrow', textContent: '→' })),
       );
       card.dataset.q = `${it.name} ${it.desc} ${it.path}`.toLowerCase();
       cards.push(card);
       grid.append(card);
     }
-    return el('section', {}, el('h2', { textContent: s.title }), grid);
+    const h2 = el('h2', { textContent: s.title });
+    if (s.items.some((i) => i.status)) h2.append(tools);
+    return el('section', {}, h2, grid);
   });
 
   const empty = el('p', { className: 'empty', textContent: 'Nothing here. Maybe it hasn’t been built yet.' });
   const footer = el('footer', { textContent: 'Built by AI, Orchestrated by TheDownLowe' });
   document.body.append(el('main', {}, header, ...sections, empty), footer);
+  watch();
 
   /* spotlight + tilt */
   if (finePointer) {
