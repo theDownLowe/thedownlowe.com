@@ -209,7 +209,7 @@
     p4: 'https://ynnitslznt43globekyra7yaea0oijri.lambda-url.us-west-2.on.aws',
     gtnh: 'https://nzasjzruos2pzdfjgidabxvrdm0yucll.lambda-url.us-west-2.on.aws',
   };
-  const POLL_MS = 10000, WATCH_MS = 2 * 60000, MAX_WATCH_MS = 10 * 60000, TIMEOUT_MS = 8000;
+  const POLL_MS = 10000, WATCH_MS = 2 * 60000, MAX_WATCH_MS = 10 * 60000, TIMEOUT_MS = 15000;
 
   const span = (iso, dir) => {
     const mins = Math.floor((dir * (new Date(iso).getTime() - Date.now())) / 60000);
@@ -272,21 +272,35 @@
 
   let timer = 0, startedAt = 0, inflight = false, paused = false;
 
-  const checkOne = async (w) => {
+  // Controllers are Lambda functions, so the first call after idle can be slow
+  // (cold start). Allow plenty of time and retry once before calling a server
+  // unreachable; until then keep showing whatever the tile already says.
+  const fetchStatus = async (kind) => {
     const ctl = new AbortController();
     const t = setTimeout(() => ctl.abort(), TIMEOUT_MS);
     try {
-      const res = await fetch(`${API[w.kind]}/status`, { cache: 'no-store', signal: ctl.signal });
+      const res = await fetch(`${API[kind]}/status`, { cache: 'no-store', signal: ctl.signal });
       if (!res.ok) throw new Error(String(res.status));
-      const v = INTERPRET[w.kind](await res.json());
+      return await res.json();
+    } finally { clearTimeout(t); }
+  };
+
+  const checkOne = async (w) => {
+    const slow = w.pill.dataset.tone === 'checking'
+      ? setTimeout(() => { if (w.pill.dataset.tone === 'checking') w.detail.textContent = 'Waking the controller…'; }, 3000)
+      : 0;
+    try {
+      let data;
+      try { data = await fetchStatus(w.kind); }
+      catch { data = await fetchStatus(w.kind); }   // one immediate retry
+      const v = INTERPRET[w.kind](data);
       paintStatus(w, v);
       return v.tone;
     } catch {
       paintStatus(w, { tone: 'unknown', label: 'Unreachable', detail: 'Couldn’t reach the controller' });
       return 'unknown';
-    } finally { clearTimeout(t); }
+    } finally { clearTimeout(slow); }
   };
-
   const setWhen = (paused) => {
     const t = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
     when.textContent = `Updated ${t} · ${paused ? 'auto-refresh paused' : 'rechecking every 10s'}`;
