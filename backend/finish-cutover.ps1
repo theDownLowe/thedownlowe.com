@@ -31,7 +31,10 @@ Set-Env gtnh-minecraft-Controller-eP7IZJNazZ7B @{ LEGACY_KEYS = "off" } -remove 
 # plaintext passwords in the old Movie Lounge user table
 $users = aws dynamodb scan --table-name users --region $Region --query "Items[].username.S" --output json | ConvertFrom-Json
 foreach ($u in $users) {
-  aws dynamodb update-item --table-name users --region $Region --key "{`"username`":{`"S`":`"$u`"}}" --update-expression "REMOVE password" | Out-Null
+  $kf = Join-Path $env:TEMP "key-$u.json"
+  (@{ username = @{ S = $u } } | ConvertTo-Json -Compress) | Set-Content $kf -Encoding ASCII
+  aws dynamodb update-item --table-name users --region $Region --key "file://$kf" --update-expression "REMOVE password" | Out-Null
+  Remove-Item $kf -Force
 }
 "removed stored passwords for $($users.Count) users"
 
