@@ -1068,11 +1068,29 @@ function timeAgo(iso) {
 }
 
 // ── Chat ──────────────────────────────────────────────────────────────────────
+const CHAT_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+
+function visibleChatMessages(messages) {
+  const cutoff = Date.now() - CHAT_MAX_AGE_MS;
+  const visible = [];
+  let dropped = false;
+  for (const m of messages || []) {
+    const t = new Date(m.createdAt).getTime();
+    if (!Number.isFinite(t) || t < cutoff) dropped = true;
+    else visible.push(m);
+  }
+  return { visible, dropped };
+}
+
 async function loadChat() {
   try {
     const res = await fetch(`${API}/chat`);
-    const { messages, hasMore } = await res.json();
-    if (JSON.stringify(messages) === JSON.stringify(chatMessages)) return;
+    const data = await res.json();
+    const { visible: messages, dropped } = visibleChatMessages(data.messages);
+    const hasMore = !!data.hasMore && !dropped;
+    if (dropped) chatReachedStart = true;
+    // Initial chatMessages is [] — an all-hidden history must still render once.
+    if (chatInitialized && JSON.stringify(messages) === JSON.stringify(chatMessages)) return;
     const wasAtBottom  = isChatAtBottom();
     const latestKnown  = chatMessages.length ? chatMessages[chatMessages.length - 1].createdAt : null;
     if (!chatInitialized) {
@@ -1113,7 +1131,9 @@ async function loadEarlierChat() {
   if (!oldest) { chatLoadingEarlier = false; return; }
   try {
     const res = await fetch(`${API}/chat?before=${encodeURIComponent(oldest)}`);
-    const { messages, hasMore } = await res.json();
+    const data = await res.json();
+    const { visible: messages, dropped } = visibleChatMessages(data.messages);
+    const hasMore = !!data.hasMore && !dropped;
     const container = document.getElementById("chatMessages");
     const prevScrollHeight = container.scrollHeight;
     // Deduplicate by messageId then prepend
@@ -1130,8 +1150,13 @@ async function loadEarlierChat() {
 function renderChat() {
   const container = document.getElementById("chatMessages");
   const seen    = new Set();
+  const cutoff = Date.now() - CHAT_MAX_AGE_MS;
   const allMsgs = [...olderMessages, ...chatMessages]
-    .filter(m => seen.has(m.messageId) ? false : (seen.add(m.messageId), true));
+    .filter(m => seen.has(m.messageId) ? false : (seen.add(m.messageId), true))
+    .filter(m => {
+      const t = new Date(m.createdAt).getTime();
+      return Number.isFinite(t) && t >= cutoff;
+    });
 
   const loadEarlierHtml = (chatHasMore && !chatReachedStart)
     ? `<button class="load-earlier-btn" onclick="loadEarlierChat()">Load earlier messages</button>`
