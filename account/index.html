@@ -253,9 +253,19 @@ $("signoutAll").onclick = async () => {
   await A.token();
   const u = A.user();
   if (!u) {
+    // This page uses its own sign-in, but the hosted login remembers you, so if you're already signed in
+    // anywhere on the site this bounces straight back with no prompt. The flag stops a redirect loop.
+    const last = Number(sessionStorage.getItem("dl_acct_try") || 0);
+    if (Date.now() - last > 60000) {
+      sessionStorage.setItem("dl_acct_try", String(Date.now()));
+      gate("Signing you in…");
+      A.login("/account/");
+      return;
+    }
     gate("Sign in to manage your account.", el("button", { className: "primary", textContent: "Sign in", onclick: () => A.login("/account/") }));
     return;
   }
+  sessionStorage.removeItem("dl_acct_try");
   isAdmin = u.groups.includes("admin");
   $("who").append(el("span", { className: "muted", textContent: u.username }), el("button", { textContent: "Sign out", onclick: () => dlAuth.logout() }));
   $("uname").textContent = u.username;
