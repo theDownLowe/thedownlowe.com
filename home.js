@@ -339,9 +339,11 @@
     const stoppable = state === 'running' || state === 'pending';
     const mode = state === 'stopped' ? 'start' : stoppable ? 'stop' : 'wait';
     w.btn.dataset.mode = mode;
-    w.btn.disabled = w.acting || mode === 'wait';
-    w.btn.ariaBusy = String(!!w.acting);
-    w.btn.textContent = w.acting ? (mode === 'stop' ? 'Stopping…' : 'Starting…')
+    // busy from the click until the controller reports the machine has actually changed state
+    const doing = w.expect ? w.expect.mode : w.acting ? mode : '';
+    w.btn.disabled = !!doing || mode === 'wait';
+    w.btn.ariaBusy = String(!!doing);
+    w.btn.textContent = doing ? (doing === 'stop' ? 'Stopping…' : 'Starting…')
       : mode === 'start' ? 'Start' : mode === 'stop' ? 'Stop' : 'Wait…';
     w.btn.ariaLabel = `${mode === 'start' ? 'Start' : mode === 'stop' ? 'Stop' : 'Please wait for'} ${w.name}`;
   };
@@ -361,6 +363,8 @@
       w.msg.dataset.kind = 'err';
     }
   };
+  const pendingView = (mode) => ({ tone: 'busy', label: mode === 'stop' ? 'Stopping…' : 'Starting…', detail: 'Request sent' });
+
   const act = async (w) => {
     const mode = w.btn.dataset.mode;
     if (w.acting || (mode !== 'start' && mode !== 'stop')) return;
@@ -373,13 +377,17 @@
     paintActions(w);
     try {
       await api(w.kind, `/${mode}`, { method: 'POST' });
-      w.msg.textContent = mode === 'start' ? 'Starting. This can take a few minutes.' : 'Stopping.';
+      // The status panel is the progress indicator. Until the controller catches up, keep
+      // showing the new state and keep the button locked so it can't be double-fired.
+      w.expect = { mode, until: Date.now() + 90000 };
+      paintStatus(w, pendingView(mode));
     } catch (e) {
       if (e.status === 401) { try { localStorage.removeItem(KEY_STORE[w.kind]); } catch {} }
       w.msg.textContent = e.status === 401 ? 'Key rejected. Unlock again to continue.' : (e.message || 'Something went wrong.');
       w.msg.dataset.kind = 'err';
     } finally {
       w.acting = false;
+      paintActions(w);
       watch();   // recheck now and keep watching while it starts or stops
     }
   };
@@ -392,7 +400,12 @@
       let data;
       try { data = await fetchStatus(w.kind); }
       catch { data = await fetchStatus(w.kind); }   // one immediate retry
-      const v = INTERPRET[w.kind](data);
+      if (w.expect) {
+        const st = data.state;
+        const landed = w.expect.mode === 'start' ? st !== 'stopped' : !(st === 'running' || st === 'pending');
+        if (landed || Date.now() > w.expect.until) w.expect = null;
+      }
+      const v = w.expect ? pendingView(w.expect.mode) : INTERPRET[w.kind](data);
       w.data = data;
       paintStatus(w, v);
       paintActions(w);
