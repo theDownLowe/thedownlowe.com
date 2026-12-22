@@ -613,16 +613,37 @@ async function deleteComment(event, movieId, commentId) {
 
 // ── Chat ──────────────────────────────────────────────────────────────────
 
+const CHAT_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+
 async function getChat(event) {
   const before = event.queryStringParameters?.before;
+  const cutoff = new Date(Date.now() - CHAT_MAX_AGE_MS).toISOString();
   const limit  = 50;
-  const params = { TableName: "chat" };
+  // "Load earlier" must not walk into messages older than the window.
+  if (before && before <= cutoff) return ok({ messages: [], hasMore: false });
+
+  const params = {
+    TableName: "chat",
+    FilterExpression: "createdAt >= :cutoff",
+    ExpressionAttributeValues: { ":cutoff": cutoff },
+  };
   if (before) {
-    params.FilterExpression          = "createdAt < :before";
-    params.ExpressionAttributeValues = { ":before": before };
+    params.FilterExpression += " AND createdAt < :before";
+    params.ExpressionAttributeValues[":before"] = before;
   }
-  const res      = await ddb.send(new ScanCommand(params));
-  const all      = (res.Items || []).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+
+  // Scan pages until the table is exhausted so a page of old rows cannot
+  // hide recent messages once history grows past a single 1MB scan.
+  const items = [];
+  let lastKey;
+  do {
+    if (lastKey) params.ExclusiveStartKey = lastKey;
+    const res = await ddb.send(new ScanCommand(params));
+    items.push(...(res.Items || []));
+    lastKey = res.LastEvaluatedKey;
+  } while (lastKey);
+
+  const all      = items.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   const messages = all.slice(-limit);
   const hasMore  = all.length > limit;
   return ok({ messages, hasMore });
