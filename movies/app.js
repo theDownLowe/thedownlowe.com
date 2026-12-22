@@ -18,13 +18,22 @@ function cacheGet(key) {
 }
 
 // ── Auth ──────────────────────────────────────────────────────────────────────
-let auth         = JSON.parse(localStorage.getItem("downlowe_auth") || "null");
-let pendingUsers = [];
-
-function saveAuth(data) { auth = data; localStorage.setItem("downlowe_auth", JSON.stringify(data)); }
-function clearAuth()    { auth = null; localStorage.removeItem("downlowe_auth"); }
-function isAdminSession() { return !!(auth?.isAdmin || auth?.username === "trevor"); }
-function jsonHeaders() {
+// Sign-in lives in /auth.js. The "movies" (or "admin") group grants access; the
+// server checks the signed token on every request, this only decides what to show.
+let auth      = null;    // { username, token, isAdmin } when signed in with access
+let noAccess  = false;   // signed in, but the account isn't in the "movies" group
+function syncAuth() {
+  const u = dlAuth.user(), t = dlAuth.peek();
+  noAccess = !!(u && t && !dlAuth.can("movies"));
+  auth = u && t && !noAccess ? { username: u.username, token: t, isAdmin: u.groups.includes("admin") } : null;
+}
+async function refreshAuth() {
+  const before = auth && auth.token;
+  await dlAuth.token();
+  syncAuth();
+  if ((auth && auth.token) !== before) { updateAuthUI(); render(); }
+}
+function isAdminSession() { return !!auth?.isAdmin; }function jsonHeaders() {
   const h = { "Content-Type": "application/json" };
   if (auth) h["Authorization"] = `Bearer ${auth.token}`;
   return h;
@@ -43,7 +52,6 @@ const nowWatching      = new Set();
 let sortMode           = "score";
 let selected           = null;
 let searchTimer        = null;
-let authModalMode      = "login";
 let openDropdownMovieId    = null;  // which movie has its list-dropdown open
 let openRatingTooltipId    = null;  // which movie has its rating tooltip open
 let createListForMovieId = null; // movieId that triggered create modal
@@ -152,117 +160,29 @@ async function selectMovie(el) {
 }
 function clearSelected() { selected = null; document.getElementById("movieInput").value = ""; document.getElementById("preview").classList.remove("show"); document.getElementById("preview").innerHTML = ""; document.getElementById("addBtn").style.display = "none"; document.getElementById("movieInput").focus(); }
 
-// ── Auth modal ────────────────────────────────────────────────────────────────
-function openAuthModal(mode = "login") { document.getElementById("authModal").classList.add("open"); setAuthMode(mode); }
-function closeAuthModal() { const m = document.getElementById("authModal"); if (!m.classList.contains("open")) return; m.classList.remove("open"); document.getElementById("authError").textContent = ""; }
-function setAuthMode(mode) {
-  authModalMode = mode;
-  const r = mode === "register";
-  document.getElementById("authModalTitle").textContent     = r ? "Create account" : "Sign in";
-  document.getElementById("authSubmitBtn").textContent      = r ? "Create account" : "Sign in";
-  document.getElementById("authWarning").style.display      = r ? "block" : "none";
-  document.getElementById("toggleToRegister").style.display = r ? "none" : "block";
-  document.getElementById("toggleToLogin").style.display    = r ? "block" : "none";
-  const authErr = document.getElementById("authError");
-  authErr.textContent = "";
-  authErr.style.color = "";
-}
-async function submitAuth() {
-  const username = document.getElementById("authUsername").value.trim().toLowerCase();
-  const password = document.getElementById("authPassword").value;
-  const errorEl  = document.getElementById("authError");
-  if (!username || !password) { errorEl.textContent = "Please fill in all fields."; return; }
-  const btn = document.getElementById("authSubmitBtn");
-  btn.disabled = true; btn.textContent = authModalMode === "login" ? "Signing in..." : "Creating account...";
-  try {
-    const res  = await fetch(`${API}/auth/${authModalMode === "login" ? "login" : "register"}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username, password }) });
-    const data = await res.json();
-    if (!res.ok) { errorEl.textContent = data.error || "Something went wrong."; return; }
-    if (data.pending) {
-      errorEl.style.color = "var(--green)";
-      errorEl.textContent = data.message || "Account requested! Awaiting admin approval.";
-      document.getElementById("authUsername").value = "";
-      document.getElementById("authPassword").value = "";
-      return;
-    }
-    errorEl.style.color = "";
-    saveAuth({ username: data.username, token: data.token, isAdmin: data.isAdmin || false });
-    document.getElementById("authUsername").value = "";
-    document.getElementById("authPassword").value = "";
-    closeAuthModal(); updateAuthUI(); render();
-  } catch (e) { errorEl.textContent = "Connection error. Please try again."; }
-  finally { btn.disabled = false; btn.textContent = authModalMode === "login" ? "Sign in" : "Create account"; }
-}
-function logout() { clearAuth(); pendingUsers = []; updateAuthUI(); render(); }
+// ── Sign in / out ─────────────────────────────────────────────────────────────
+function openAuthModal() { dlAuth.login(location.href); }
+function closeAuthModal() {}
+function logout() { dlAuth.logout(); }
+function openAdminModal() { location.href = "/admin/users/"; }   // user management lives on its own page
+function loadAdminData() {}
 
-// ── Admin panel ───────────────────────────────────────────────────────────────
-function openAdminModal() {
-  document.getElementById("adminModal").classList.add("open");
-  renderAdminModal();
-}
-function closeAdminModal() {
-  document.getElementById("adminModal").classList.remove("open");
-}
-function renderAdminModal() {
-  const list = document.getElementById("adminPendingList");
-  if (!pendingUsers.length) {
-    list.innerHTML = '<div class="admin-empty">No pending requests 🎉</div>';
-    return;
-  }
-  list.innerHTML = pendingUsers.map(u => `
-    <div class="admin-user-row">
-      <div class="admin-user-info">
-        <span class="admin-username">${escHtml(u.username)}</span>
-        <span class="admin-user-time">${timeAgo(u.createdAt)}</span>
-      </div>
-      <div class="admin-user-actions">
-        <button class="admin-approve-btn" onclick="adminApprove('${escHtml(u.username)}')">Approve</button>
-        <button class="admin-reject-btn"  onclick="adminReject('${escHtml(u.username)}')">Reject</button>
-      </div>
-    </div>`).join("");
-}
-async function adminApprove(username) {
-  try {
-    const res = await fetch(`${API}/admin/users/${username}/approve`, { method: "POST", headers: jsonHeaders() });
-    if (!res.ok) { alert("Failed to approve."); return; }
-    pendingUsers = pendingUsers.filter(u => u.username !== username);
-    updateAuthUI(); renderAdminModal();
-  } catch (e) { alert("Connection error."); }
-}
-async function adminReject(username) {
-  if (!confirm(`Reject "${username}"? Their username will be freed for re-registration.`)) return;
-  try {
-    const res = await fetch(`${API}/admin/users/${username}/reject`, { method: "POST", headers: jsonHeaders() });
-    if (!res.ok) { alert("Failed to reject."); return; }
-    pendingUsers = pendingUsers.filter(u => u.username !== username);
-    updateAuthUI(); renderAdminModal();
-  } catch (e) { alert("Connection error."); }
-}
-async function loadAdminData() {
-  if (!isAdminSession()) return;
-  try {
-    const res  = await fetch(`${API}/admin/users`, { headers: jsonHeaders() });
-    const data = await res.json();
-    pendingUsers = data.pending || [];
-    updateAuthUI();
-  } catch (e) { console.error("Failed to load admin data:", e); }
-}
 function updateAuthUI() {
   const btn      = document.getElementById("authBtn");
   const sec      = document.getElementById("suggestSection");
   const adminBtn = document.getElementById("adminBtn");
   const badge    = document.getElementById("adminBadge");
+  badge.style.display = "none";
   if (auth) {
     btn.textContent = `${auth.username} · sign out`;
     btn.classList.add("logged-in");
     sec.classList.remove("locked");
-    if (isAdminSession()) {
-      adminBtn.style.display = "";
-      badge.textContent      = pendingUsers.length || "";
-      badge.style.display    = pendingUsers.length ? "" : "none";
-    } else {
-      adminBtn.style.display = "none";
-    }
+    adminBtn.style.display = isAdminSession() ? "" : "none";
+  } else if (noAccess) {
+    btn.textContent = "No access · sign out";
+    btn.classList.add("logged-in");
+    sec.classList.add("locked");
+    adminBtn.style.display = "none";
   } else {
     btn.textContent = "Sign in";
     btn.classList.remove("logged-in");
@@ -270,7 +190,6 @@ function updateAuthUI() {
     adminBtn.style.display = "none";
   }
 }
-
 // ── Tab switching ─────────────────────────────────────────────────────────────
 function switchTab(tab) {
   activeTab = tab;
@@ -1703,7 +1622,6 @@ async function loadWatched() {
 }
 async function loadAll() {
   const tasks = [loadMovies(), loadQueue(), loadNowWatching(), loadLists(), loadWatched(), loadChat()];
-  if (isAdminSession()) tasks.push(loadAdminData());
   await Promise.all(tasks);
   movies.forEach(m => { if (cardComments[m.movieId] === undefined) fetchComments(m.movieId); });
 }
@@ -1745,8 +1663,11 @@ function goToPage(page) {
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
+syncAuth();
 updateAuthUI();
 initTouchDrag();
+setInterval(refreshAuth, 60 * 1000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshAuth(); });
 
 // Restore filter checkbox states from localStorage
 if (rankingsHideQueue)   document.getElementById("hideQueueCheck").checked   = true;
@@ -1766,7 +1687,7 @@ if (chatMinimized) {
   }
 }
 
-loadAll().then(() => {
+refreshAuth().then(loadAll).then(() => {
   startPolling();
   if (!chatMinimized) {
     const _allMsgs = [...olderMessages, ...chatMessages];

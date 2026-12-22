@@ -1,4 +1,4 @@
-import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
+﻿import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import {
   DynamoDBDocumentClient,
   ScanCommand,
@@ -9,14 +9,19 @@ import {
   QueryCommand,
 } from "@aws-sdk/lib-dynamodb";
 import { createHmac } from "crypto";
+import { verifyAccessToken, hasGroup, bearer } from "./cognito-jwt.mjs";
 
 const client  = new DynamoDBClient({});
 const ddb     = DynamoDBDocumentClient.from(client);
 const SECRET  = process.env.AUTH_SECRET || "downlowe-secret";
+// Old username/password sessions keep working only while LEGACY_AUTH is not "off".
+// Remove them once everyone has signed in through Cognito.
+const LEGACY_AUTH = process.env.LEGACY_AUTH !== "off";
 const ADMINS  = new Set((process.env.ADMIN_USERNAMES || "trevor").split(",").map(u => u.trim().toLowerCase()));
 
 const CORS = {
-  "Access-Control-Allow-Origin":  "*",
+  "Access-Control-Allow-Origin":  process.env.ALLOWED_ORIGIN || "https://thedownlowe.com",
+  "Vary": "Origin",
   "Access-Control-Allow-Headers": "Content-Type,Authorization",
   "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
 };
@@ -41,28 +46,44 @@ function verifyToken(token) {
     return sig === expected ? username : null;
   } catch { return null; }
 }
+// Cognito sign-in is the normal path. Returns { username, allowed, isAdmin } or null.
+async function authenticate(event) {
+  const token = bearer(event);
+  if (!token) return null;
+  const claims = await verifyAccessToken(token);
+  if (claims) {
+    return {
+      username: String(claims.username || "").toLowerCase(),
+      allowed:  hasGroup(claims, "movies"),   // "movies" or "admin" group
+      isAdmin:  hasGroup(claims),             // "admin" group
+    };
+  }
+  if (LEGACY_AUTH) {
+    const username = verifyToken(token);
+    if (username) return { username, allowed: true, isAdmin: ADMINS.has(username) };
+  }
+  return null;
+}
 function getUser(event) {
-  const auth  = event.headers?.Authorization || event.headers?.authorization || "";
-  const token = auth.replace("Bearer ", "").trim();
-  return token ? verifyToken(token) : null;
+  return event.auth && event.auth.allowed && event.auth.username ? event.auth.username : null;
 }
 function isAdminUser(event) {
-  const username = getUser(event);
-  return username && ADMINS.has(username) ? username : null;
+  return getUser(event) && event.auth.isAdmin ? event.auth.username : null;
 }
-
 // ── Handler ───────────────────────────────────────────────────────────────────
 
 export const handler = async (event) => {
   const method  = event.httpMethod || event.requestContext?.http?.method;
   const rawPath = event.rawPath || event.path || "/" + (event.pathParameters?.proxy || "");
   if (method === "OPTIONS") return ok({});
+  event.auth = await authenticate(event);
 
   const segments    = rawPath.replace(/^\//, "").split("/").filter(Boolean);
   const [s0, s1, s2, s3] = segments;
 
   try {
     // Auth
+    if (method === "POST" && s0 === "auth" && (s1 === "register" || s1 === "login") && !LEGACY_AUTH) return err(410, "Sign in with your thedownlowe.com account instead");
     if (method === "POST" && s0 === "auth" && s1 === "register") return await register(event);
     if (method === "POST" && s0 === "auth" && s1 === "login")    return await login(event);
 

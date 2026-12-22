@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>User management · thedownlowe.com</title>
+<link rel="icon" href="/favicon.ico">
+<style>
+  :root { color-scheme: dark; --bg:#0f1216; --panel:#181d24; --line:#262d37; --text:#e6e9ee; --muted:#8b95a5;
+          --green:#3fb950; --amber:#d29922; --red:#f85149; --blue:#58a6ff; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  main { max-width:860px; margin:0 auto; padding:28px 16px 64px; }
+  header { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:20px; }
+  h1 { font-size:1.4rem; margin:0; }
+  a { color:var(--blue); }
+  .muted { color:var(--muted); font-size:.9rem; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:18px; margin-bottom:16px; }
+  .card h2 { font-size:.8rem; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); margin:0 0 12px; font-weight:600; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  input[type=text] { font:inherit; background:#0b0e12; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:8px 10px; min-width:0; }
+  button { font:inherit; font-size:.88rem; border:1px solid var(--line); background:#222a34; color:var(--text); padding:7px 12px; border-radius:8px; cursor:pointer; }
+  button:hover:not(:disabled) { border-color:var(--blue); }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  button.primary { background:#1f6f33; border-color:#2a8a42; }
+  button.danger { background:#7a2a26; border-color:#a03b36; }
+  :focus-visible { outline:2px solid var(--blue); outline-offset:2px; }
+  .groups { display:flex; gap:6px 14px; flex-wrap:wrap; margin:10px 0; }
+  .groups label { display:inline-flex; gap:6px; align-items:center; font-size:.88rem; cursor:pointer; }
+  .user { border-top:1px solid var(--line); padding:14px 0; }
+  .user:first-of-type { border-top:0; padding-top:0; }
+  .name { font-weight:650; font-size:1.05rem; }
+  .badge { display:inline-block; font-size:.72rem; font-weight:600; padding:1px 8px; border-radius:999px; margin-left:8px; border:1px solid var(--line); color:var(--muted); }
+  .badge.ok { color:var(--green); border-color:rgb(63 185 80 / .4); }
+  .badge.wait { color:var(--amber); border-color:rgb(210 153 34 / .4); }
+  .badge.off { color:var(--red); border-color:rgb(248 81 73 / .4); }
+  .acts { display:flex; gap:8px; flex-wrap:wrap; }
+  .msg { min-height:1.3em; font-size:.85rem; margin-top:6px; color:var(--muted); }
+  .msg.err { color:var(--red); } .msg.ok { color:var(--green); }
+  dialog { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:14px; padding:22px; max-width:460px; width:calc(100% - 32px); }
+  dialog::backdrop { background:rgb(0 0 0 / .6); }
+  code.pw { display:block; background:#0b0e12; border:1px solid var(--line); border-radius:8px; padding:10px 12px; margin:12px 0; font:15px ui-monospace,Consolas,monospace; word-break:break-all; user-select:all; }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>User management</h1>
+      <div class="muted"><a href="/">← thedownlowe.com</a></div>
+    </div>
+    <div class="row" id="who"></div>
+  </header>
+
+  <div id="gate" class="card" hidden></div>
+
+  <div id="app" hidden>
+    <section class="card">
+      <h2>Add a user</h2>
+      <form id="addForm">
+        <div class="row">
+          <input type="text" id="newName" placeholder="username" maxlength="20" autocomplete="off" spellcheck="false" aria-label="New username">
+          <button class="primary" type="submit" id="addBtn">Create</button>
+        </div>
+        <div class="groups" id="newGroups"></div>
+        <div class="msg" id="addMsg" role="status"></div>
+      </form>
+      <div class="muted">Usernames are 2–20 letters, numbers or underscores. The new person signs in with a one-time password you share with them, then chooses their own.</div>
+    </section>
+
+    <section class="card">
+      <h2>Users <span class="muted" id="count"></span></h2>
+      <div id="users"></div>
+      <div class="msg" id="listMsg" role="status"></div>
+    </section>
+  </div>
+
+  <dialog id="pwDialog">
+    <h2 style="margin:0 0 6px;font-size:1.1rem" id="pwTitle">Temporary password</h2>
+    <div class="muted">Share this privately. It is shown once and can’t be looked up later. They’ll choose a new password and set up an authenticator app the first time they sign in.</div>
+    <code class="pw" id="pwValue"></code>
+    <div class="row">
+      <button type="button" id="pwCopy">Copy</button>
+      <button type="button" id="pwClose" class="primary">Done</button>
+    </div>
+  </dialog>
+</main>
+
+<script src="/auth.js"></script>
+<script>
+"use strict";
+const API = "https://pujum14h27.execute-api.us-west-2.amazonaws.com/admin/api";
+const $ = (id) => document.getElementById(id);
+const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
+
+let groups = [];     // [{ name, description }]
+let me = null;
+
+async function call(method, path, body) {
+  const res = await dlAuth.fetch(API + path, {
+    method, cache: "no-store",
+    headers: body ? { "content-type": "application/json" } : {},
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw Object.assign(new Error(data.error || data.message || res.statusText), { status: res.status });
+  return data;
+}
+
+function setMsg(node, text, kind) { node.textContent = text || ""; node.className = "msg" + (kind ? " " + kind : ""); }
+
+function showPassword(title, username, password) {
+  $("pwTitle").textContent = `${title}: ${username}`;
+  $("pwValue").textContent = password;
+  $("pwDialog").showModal();
+}
+$("pwCopy").onclick = async () => {
+  try { await navigator.clipboard.writeText($("pwValue").textContent); $("pwCopy").textContent = "Copied"; }
+  catch { $("pwCopy").textContent = "Press Ctrl+C"; }
+  setTimeout(() => ($("pwCopy").textContent = "Copy"), 1500);
+};
+$("pwClose").onclick = () => { $("pwValue").textContent = ""; $("pwDialog").close(); };
+$("pwDialog").addEventListener("close", () => { $("pwValue").textContent = ""; });
+
+function groupBoxes(container, selected, onChange) {
+  container.replaceChildren(...groups.map((g) => {
+    const box = el("input", { type: "checkbox", checked: selected.includes(g.name), value: g.name });
+    if (onChange) box.addEventListener("change", () => onChange(box));
+    const label = el("label", { title: g.description }, box, g.name);
+    return label;
+  }));
+}
+const checked = (container) => [...container.querySelectorAll("input:checked")].map((i) => i.value);
+
+function badge(u) {
+  if (!u.enabled) return el("span", { className: "badge off", textContent: "Disabled" });
+  if (u.status === "FORCE_CHANGE_PASSWORD") return el("span", { className: "badge wait", textContent: "Hasn’t signed in yet" });
+  if (u.status === "CONFIRMED") return el("span", { className: "badge ok", textContent: "Active" });
+  return el("span", { className: "badge", textContent: u.status });
+}
+
+function userRow(u) {
+  const isMe = u.username.toLowerCase() === me.username.toLowerCase();
+  const msg = el("div", { className: "msg", role: "status" });
+  const boxes = el("div", { className: "groups" });
+  groupBoxes(boxes, u.groups, async () => {
+    const want = checked(boxes);
+    setMsg(msg, "Saving…");
+    try { await call("PUT", `/users/${encodeURIComponent(u.username)}/groups`, { groups: want }); setMsg(msg, "Saved", "ok"); }
+    catch (e) { setMsg(msg, e.message, "err"); await load(); }
+  });
+
+  const run = (fn) => async () => { try { await fn(); } catch (e) { setMsg(msg, e.message, "err"); } };
+  const enc = encodeURIComponent(u.username);
+  const reset = el("button", { type: "button", textContent: "Reset password", onclick: run(async () => {
+    if (!confirm(`Reset ${u.username}'s password? They'll be signed out everywhere.`)) return;
+    const r = await call("POST", `/users/${enc}/reset`);
+    showPassword("New temporary password", r.username, r.temporaryPassword); await load();
+  }) });
+  const recreate = el("button", { type: "button", textContent: "Lost authenticator", disabled: isMe,
+    title: isMe ? "Ask another admin" : "Recreates the sign-in with a new password and authenticator setup",
+    onclick: run(async () => {
+      if (!confirm(`Recreate ${u.username}'s sign-in? Their groups stay the same; they'll get a new password and set up their authenticator again.`)) return;
+      const r = await call("POST", `/users/${enc}/recreate`);
+      showPassword("New temporary password", r.username, r.temporaryPassword); await load();
+    }) });
+  const toggle = el("button", { type: "button", textContent: u.enabled ? "Disable" : "Enable", disabled: isMe,
+    onclick: run(async () => {
+      await call("POST", `/users/${enc}/${u.enabled ? "disable" : "enable"}`); await load();
+    }) });
+  const del = el("button", { type: "button", className: "danger", textContent: "Delete", disabled: isMe,
+    onclick: run(async () => {
+      if (!confirm(`Delete ${u.username}? This can't be undone.`)) return;
+      await call("DELETE", `/users/${enc}`); await load();
+    }) });
+
+  const head = el("div", {}, el("span", { className: "name", textContent: u.username }), badge(u));
+  if (isMe) head.append(el("span", { className: "muted", textContent: "  (you)" }));
+  return el("div", { className: "user" }, head, boxes, el("div", { className: "acts" }, reset, recreate, toggle, del), msg);
+}
+
+async function load() {
+  const data = await call("GET", "/users");
+  groups = data.groups;
+  if (!$("newGroups").children.length) groupBoxes($("newGroups"), [], null);
+  $("users").replaceChildren(...data.users.map(userRow));
+  $("count").textContent = `(${data.users.length})`;
+  setMsg($("listMsg"), "");
+}
+
+$("addForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const username = $("newName").value.trim().toLowerCase();
+  if (!username) return;
+  $("addBtn").disabled = true; setMsg($("addMsg"), "Creating…");
+  try {
+    const r = await call("POST", "/users", { username, groups: checked($("newGroups")) });
+    $("newName").value = "";
+    groupBoxes($("newGroups"), [], null);
+    setMsg($("addMsg"), `Created ${r.username}.`, "ok");
+    showPassword("Temporary password", r.username, r.temporaryPassword);
+    await load();
+  } catch (err) { setMsg($("addMsg"), err.message, "err"); }
+  finally { $("addBtn").disabled = false; }
+});
+
+function gate(text, ...buttons) {
+  const g = $("gate");
+  g.hidden = false; $("app").hidden = true;
+  g.replaceChildren(el("p", { textContent: text, style: "margin-top:0" }), el("div", { className: "row" }, ...buttons));
+}
+
+(async function start() {
+  await dlAuth.token();
+  const u = dlAuth.user();
+  const who = $("who");
+  if (!u) { gate("Sign in with an admin account to manage users.", el("button", { className: "primary", textContent: "Sign in", onclick: () => dlAuth.login(location.href) })); return; }
+  me = u;
+  who.append(el("span", { className: "muted", textContent: u.username }), el("button", { textContent: "Sign out", onclick: () => dlAuth.logout() }));
+  if (!u.groups.includes("admin")) { gate("This account isn’t an admin, so it can’t manage users."); return; }
+  $("app").hidden = false;
+  try { await load(); } catch (e) { setMsg($("listMsg"), e.status === 401 ? "Your session expired. Sign in again." : e.message, "err"); }
+})();
+</script>
+</body>
+</html>

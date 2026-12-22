@@ -1,0 +1,94 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Central login and permissions for thedownlowe.com (Cognito user pool).
+
+Parameters:
+  SiteOrigin:
+    Type: String
+    Default: https://thedownlowe.com
+  DomainPrefix:
+    Type: String
+    Default: thedownlowe-login
+  Mfa:
+    Type: String
+    Default: "ON"
+    AllowedValues: [OPTIONAL, "ON"]
+    Description: Set to ON to require an authenticator app for every user.
+
+Resources:
+  UserPool:
+    Type: AWS::Cognito::UserPool
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      UserPoolName: thedownlowe
+      UserPoolTier: ESSENTIALS
+      DeletionProtection: ACTIVE
+      UsernameConfiguration:
+        CaseSensitive: false
+      AdminCreateUserConfig:
+        AllowAdminCreateUserOnly: true      # no public sign-up; the admin creates every account
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 12
+          RequireLowercase: true
+          RequireUppercase: true
+          RequireNumbers: true
+          RequireSymbols: true
+          TemporaryPasswordValidityDays: 3
+      MfaConfiguration: !Ref Mfa
+      EnabledMfas: [SOFTWARE_TOKEN_MFA]
+      AccountRecoverySetting:
+        RecoveryMechanisms:
+          - Name: admin_only                # password resets go through the admin
+            Priority: 1
+
+  UserPoolDomain:
+    Type: AWS::Cognito::UserPoolDomain
+    Properties:
+      Domain: !Ref DomainPrefix
+      UserPoolId: !Ref UserPool
+
+  WebClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      ClientName: thedownlowe-web
+      UserPoolId: !Ref UserPool
+      GenerateSecret: false                 # public browser client; PKCE protects the code flow
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows: [code]
+      AllowedOAuthScopes: [openid]
+      SupportedIdentityProviders: [COGNITO]
+      CallbackURLs: [!Sub "${SiteOrigin}/auth/callback/"]
+      LogoutURLs: [!Sub "${SiteOrigin}/"]
+      ExplicitAuthFlows: [ALLOW_REFRESH_TOKEN_AUTH]   # no direct password flows from the browser
+      PreventUserExistenceErrors: ENABLED
+      EnableTokenRevocation: true
+      AccessTokenValidity: 60
+      IdTokenValidity: 60
+      RefreshTokenValidity: 12
+      TokenValidityUnits:
+        AccessToken: minutes
+        IdToken: minutes
+        RefreshToken: hours
+
+  GroupAdmin:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties: { UserPoolId: !Ref UserPool, GroupName: admin, Description: "Everything, including user management", Precedence: 0 }
+  GroupMovies:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties: { UserPoolId: !Ref UserPool, GroupName: movies, Description: "Movie Lounge", Precedence: 10 }
+  GroupJaxon:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties: { UserPoolId: !Ref UserPool, GroupName: jaxon-owner, Description: "Edit Jaxon's Treasures", Precedence: 10 }
+  GroupGtnh:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties: { UserPoolId: !Ref UserPool, GroupName: server-gtnh, Description: "Start/stop the GTNH server", Precedence: 10 }
+  GroupP4:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties: { UserPoolId: !Ref UserPool, GroupName: server-p4, Description: "Start/stop and manage Perforce", Precedence: 10 }
+
+Outputs:
+  UserPoolId: { Value: !Ref UserPool }
+  ClientId: { Value: !Ref WebClient }
+  Issuer: { Value: !Sub "https://cognito-idp.${AWS::Region}.amazonaws.com/${UserPool}" }
+  LoginDomain: { Value: !Sub "${DomainPrefix}.auth.${AWS::Region}.amazoncognito.com" }

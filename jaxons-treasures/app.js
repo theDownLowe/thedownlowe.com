@@ -3,7 +3,6 @@
 const API_BASE = "https://pujum14h27.execute-api.us-west-2.amazonaws.com/jaxons-treasures";
 
 /* ── State ────────────────────────────────────────────────────────────────── */
-let token       = localStorage.getItem("jt_token");
 let activeView  = "dashboard";
 let itemsCache  = [];
 let dealsCache  = [];
@@ -14,6 +13,7 @@ let settingsState  = { categoryOrder: JSON.parse(localStorage.getItem("jt_catego
 /* ── API Client ───────────────────────────────────────────────────────────── */
 async function apiFetch(method, path, data) {
   const opts = { method, headers: { "Content-Type": "application/json" } };
+  const token = await dlAuth.token();   // signed-in session, refreshed when needed
   if (token) opts.headers["Authorization"] = `Bearer ${token}`;
   if (data)  opts.body = JSON.stringify(data);
   const res  = await fetch(`${API_BASE}${path}`, opts);
@@ -23,8 +23,6 @@ async function apiFetch(method, path, data) {
 }
 
 const api = {
-  login:           (pw)        => apiFetch("POST", "/auth/login", { password: pw }),
-
   getItems:        ()          => apiFetch("GET",  "/items"),
   getItem:         (id)        => apiFetch("GET",  `/items/${id}`),
   createItem:      (d)         => apiFetch("POST", "/items", d),
@@ -154,45 +152,20 @@ function showLogin() {
   document.getElementById("bottom-nav").classList.add("hidden");
   document.getElementById("logout-btn").classList.add("hidden");
   document.getElementById("settings-btn").classList.add("hidden");
+  const me = dlAuth.user();
   setView(`
     <div class="login-wrap">
       <div class="login-card">
         <div class="login-logo">💎</div>
         <div class="login-title">Jaxon's Treasures</div>
         <div class="login-sub">Owner access only</div>
-        <div class="form-group">
-          <label for="pw-input">Password</label>
-          <input type="password" id="pw-input" placeholder="Enter password" autocomplete="current-password" />
-        </div>
-        <button class="btn btn-primary btn-full btn-lg" id="login-btn">Sign In</button>
-        <p id="login-error" style="color:var(--danger);font-size:.85rem;margin-top:12px;text-align:center;"></p>
+        ${me ? `<p style="text-align:center;margin:0 0 16px;">Signed in as <b id="login-who"></b>, but this account doesn't have owner access.</p>` : ""}
+        <button class="btn btn-primary btn-full btn-lg" id="login-btn">${me ? "Sign out" : "Sign in"}</button>
       </div>
     </div>
   `);
-
-  const pw  = document.getElementById("pw-input");
-  const btn = document.getElementById("login-btn");
-
-  async function doLogin() {
-    const password = pw.value.trim();
-    if (!password) return;
-    btn.disabled = true;
-    btn.textContent = "Signing in…";
-    try {
-      const { token: t } = await api.login(password);
-      token = t;
-      localStorage.setItem("jt_token", t);
-      showApp();
-    } catch (e) {
-      document.getElementById("login-error").textContent = e.message;
-      btn.disabled = false;
-      btn.textContent = "Sign In";
-    }
-  }
-
-  btn.onclick = doLogin;
-  pw.addEventListener("keydown", (e) => { if (e.key === "Enter") doLogin(); });
-  pw.focus();
+  if (me) document.getElementById("login-who").textContent = me.username;
+  document.getElementById("login-btn").onclick = () => (me ? dlAuth.logout() : dlAuth.login(location.href));
 }
 
 function showApp() {
@@ -1733,16 +1706,13 @@ function init() {
   // Logout
   document.getElementById("logout-btn").onclick = () => {
     if (!confirm("Log out?")) return;
-    token = null;
-    localStorage.removeItem("jt_token");
-    showLogin();
+    dlAuth.logout();
   };
 
-  if (token) {
-    showApp();
-  } else {
-    showLogin();
-  }
+  dlAuth.token().finally(() => {
+    if (dlAuth.can("jaxon-owner")) showApp();
+    else showLogin();
+  });
 }
 
 window.addEventListener("DOMContentLoaded", init);

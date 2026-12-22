@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
@@ -11,38 +11,6 @@
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
 </head>
 <body>
-
-  <!-- Auth modal -->
-  <div class="auth-overlay" id="authModal">
-    <div class="auth-modal">
-      <h2 id="authModalTitle">Sign in</h2>
-      <div class="auth-warning" id="authWarning">
-        ⚠️ Don't use a password you use anywhere else — passwords are stored in plain text.
-      </div>
-      <input type="text" id="authUsername" placeholder="Username" maxlength="20" autocomplete="off" spellcheck="false" />
-      <input type="password" id="authPassword" placeholder="Password" autocomplete="off" />
-      <div class="auth-error" id="authError"></div>
-      <button class="auth-submit" id="authSubmitBtn" onclick="submitAuth()">Sign in</button>
-      <p class="auth-toggle" id="toggleToRegister">
-        No account? <a href="#" onclick="setAuthMode('register'); return false;">Sign up</a>
-      </p>
-      <p class="auth-toggle" id="toggleToLogin" style="display:none">
-        Already have an account? <a href="#" onclick="setAuthMode('login'); return false;">Sign in</a>
-      </p>
-    </div>
-  </div>
-
-  <!-- Admin modal -->
-  <div class="auth-overlay" id="adminModal">
-    <div class="auth-modal admin-modal">
-      <div class="admin-modal-header">
-        <h2>🛡 Admin Panel</h2>
-        <button class="preview-clear" onclick="closeAdminModal()" title="Close">✕</button>
-      </div>
-      <div class="admin-section-label">Pending Account Requests</div>
-      <div id="adminPendingList"></div>
-    </div>
-  </div>
 
   <!-- Create list modal -->
   <div class="auth-overlay" id="createListModal">
@@ -86,7 +54,7 @@
               🛡
               <span class="admin-badge" id="adminBadge" style="display:none"></span>
             </button>
-            <button class="auth-btn" id="authBtn" onclick="auth ? logout() : openAuthModal()">Sign in</button>
+            <button class="auth-btn" id="authBtn" onclick="auth || noAccess ? logout() : openAuthModal()">Sign in</button>
           </div>
         </div>
       </header>
@@ -177,6 +145,7 @@
 
   </div><!-- end .page-wrapper -->
 
+  <script src="/auth.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

@@ -109,7 +109,7 @@
   .card .stretch:focus-visible { outline:2px solid hsl(var(--h) 95% 70%); outline-offset:3px; }
   /* clicks fall through the content to the stretched link; only controls stay interactive */
   .card.live > *:not(.stretch) { pointer-events:none; }
-  .card.live :is(.actions, .actions *, .unlockform, .unlockform *, .amsg) { pointer-events:auto; }
+  .card.live :is(.actions, .actions *, .amsg) { pointer-events:auto; }
   .statusbar { --t:138,148,168; position:relative; z-index:2; display:flex; align-items:center; justify-content:space-between; gap:12px;
                padding:10px 10px 10px 14px; border-radius:12px; background:rgba(0,0,0,.28);
                border:1px solid rgb(var(--t) / .28); border-left:3px solid rgb(var(--t) / .9);
@@ -137,18 +137,19 @@
   .actions button[data-mode="start"]:hover:not(:disabled) { background:rgb(74 222 128 / .26); }
   .actions button[data-mode="stop"] { background:rgb(248 113 113 / .12); border-color:rgb(248 113 113 / .4); color:#fca5a5; }
   .actions button[data-mode="stop"]:hover:not(:disabled) { background:rgb(248 113 113 / .24); }
-  .actions button:focus-visible, .unlockform :is(input,button):focus-visible { outline:2px solid #fff; outline-offset:2px; }
+  .actions button:focus-visible { outline:2px solid #fff; outline-offset:2px; }
   .actions button:disabled { opacity:.55; cursor:default; }
   .actions button[aria-busy="true"] { cursor:progress; }
-  .unlockform { position:relative; z-index:2; display:flex; gap:8px; transform:translateZ(20px); }
-  .unlockform[hidden] { display:none; }
-  .unlockform input { flex:1; min-width:0; font:inherit; font-size:.85rem; color:var(--text); padding:7px 10px; border-radius:9px;
-                      border:1px solid var(--line); background:rgba(0,0,0,.3); }
-  .unlockform button { font:inherit; font-size:.82rem; font-weight:650; color:var(--text); padding:7px 12px; border-radius:9px; cursor:pointer;
-                       border:1px solid var(--line); background:rgba(255,255,255,.08); }
   .amsg { flex:none; position:relative; z-index:2; margin:0 !important; font-size:.78rem !important; color:var(--muted) !important; transform:translateZ(20px); }
   .amsg:empty { display:none; }
-  .amsg[data-kind="err"] { color:#fca5a5 !important; }  .card.hide { display:none; }
+  .amsg[data-kind="err"] { color:#fca5a5 !important; }  .who { position:fixed; top:14px; right:16px; z-index:5; display:flex; align-items:center; gap:10px; padding:6px 8px 6px 14px;
+         border:1px solid var(--line); border-radius:999px; background:rgba(10,12,20,.6); backdrop-filter:blur(12px);
+         font-size:.82rem; color:var(--muted); }
+  .who b { color:var(--text); font-weight:650; }
+  .who a, .who button { font:inherit; font-size:.8rem; font-weight:600; color:var(--text); text-decoration:none; cursor:pointer;
+                        padding:5px 11px; border-radius:999px; border:1px solid var(--line); background:rgba(255,255,255,.06); }
+  .who a:hover, .who button:hover { border-color:rgba(167,139,250,.6); background:rgba(167,139,250,.14); }
+  .who :is(a,button):focus-visible { outline:2px solid #a78bfa; outline-offset:2px; }  .card.hide { display:none; }
   .empty { display:none; text-align:center; color:var(--muted); margin-top:48px; }
   .empty.show { display:block; }
   footer { position:relative; z-index:1; text-align:center; padding:0 20px 36px; color:var(--muted); font-size:.8rem; }
@@ -237,8 +238,8 @@
    * starting or stopping it keeps going (up to MAX_WATCH_MS) so the tile
    * reaches its final state without the user babysitting it. */
   const API = {
-    p4: 'https://ynnitslznt43globekyra7yaea0oijri.lambda-url.us-west-2.on.aws',
-    gtnh: 'https://nzasjzruos2pzdfjgidabxvrdm0yucll.lambda-url.us-west-2.on.aws',
+    p4: 'https://pujum14h27.execute-api.us-west-2.amazonaws.com/servers/p4',
+    gtnh: 'https://pujum14h27.execute-api.us-west-2.amazonaws.com/servers/gtnh',
   };
   const POLL_MS = 10000, WATCH_MS = 2 * 60000, MAX_WATCH_MS = 10 * 60000, TIMEOUT_MS = 15000;
 
@@ -306,34 +307,29 @@
   // Controllers are Lambda functions, so the first call after idle can be slow
   // (cold start). Allow plenty of time and retry once before calling a server
   // unreachable; until then keep showing whatever the tile already says.
-  // Admin keys are saved by the /servers/ pages in localStorage (same origin),
-  // so anyone already unlocked there gets start/stop here too. The controller
-  // is the source of truth: buttons only show when it reports authorized.
-  const KEY_STORE = { p4: 'p4-admin-key', gtnh: 'gtnh-admin-key' };
-  const adminKey = (kind) => { try { return localStorage.getItem(KEY_STORE[kind]) || ''; } catch { return ''; } };
-
+  // Signed-in users (see /auth.js) send their token; the controller checks the
+  // signed token and the user's groups, and reports "authorized" for this server.
   const api = async (kind, path, { method = 'GET' } = {}) => {
     const ctl = new AbortController();
     const t = setTimeout(() => ctl.abort(), TIMEOUT_MS);
     try {
-      const key = adminKey(kind);
-      const res = await fetch(`${API[kind]}${path}`, {
-        method, cache: 'no-store', signal: ctl.signal, headers: key ? { 'x-admin-key': key } : {},
-      });
+      const res = await dlAuth.fetch(`${API[kind]}${path}`, { method, cache: 'no-store', signal: ctl.signal });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw Object.assign(new Error(data.message || String(res.status)), { status: res.status });
       return data;
     } finally { clearTimeout(t); }
   };
-  const fetchStatus = (kind) => api(kind, '/status');
-
+  const fetchStatus = async (kind) => {
+    if (!dlAuth.user()) return api(kind, '/status');
+    try { return await api(kind, '/admin/status'); }
+    catch (e) { if (e.status === 401) return api(kind, '/status'); throw e; }   // expired session: show public status
+  };
   // Start/stop live in one contextual button so the tile never shows a
   // control that can't be used right now.
   const paintActions = (w) => {
     const s = w.data, ok = !!(s && s.authorized);
     w.btn.hidden = !ok;
-    w.lock.hidden = !s || ok;          // locked: offer the unlock form; unreachable: show nothing
-    if (ok) w.form.hidden = true;
+    w.lock.hidden = !s || !!dlAuth.user();   // signed out: offer sign-in; signed in without access: show nothing
     if (!ok) return;
     const state = s.state;
     const stoppable = state === 'running' || state === 'pending';
@@ -348,21 +344,6 @@
     w.btn.ariaLabel = `${mode === 'start' ? 'Start' : mode === 'stop' ? 'Stop' : 'Please wait for'} ${w.name}`;
   };
 
-  const unlock = async (w) => {
-    const key = w.input.value.trim();
-    if (!key) return;
-    try { localStorage.setItem(KEY_STORE[w.kind], key); } catch {}
-    w.msg.textContent = 'Checking key…'; w.msg.dataset.kind = '';
-    await checkOne(w);
-    if (w.data && w.data.authorized) {
-      w.input.value = '';
-      w.msg.textContent = '';
-    } else {
-      try { localStorage.removeItem(KEY_STORE[w.kind]); } catch {}
-      w.msg.textContent = w.data ? 'That key wasn’t accepted.' : 'Couldn’t reach the controller.';
-      w.msg.dataset.kind = 'err';
-    }
-  };
   const pendingView = (mode) => ({ tone: 'busy', label: mode === 'stop' ? 'Stopping…' : 'Starting…', detail: 'Request sent' });
 
   const act = async (w) => {
@@ -382,8 +363,8 @@
       w.expect = { mode, until: Date.now() + 90000 };
       paintStatus(w, pendingView(mode));
     } catch (e) {
-      if (e.status === 401) { try { localStorage.removeItem(KEY_STORE[w.kind]); } catch {} }
-      w.msg.textContent = e.status === 401 ? 'Key rejected. Unlock again to continue.' : (e.message || 'Something went wrong.');
+      w.msg.textContent = e.status === 401 ? 'Your session expired. Sign in again.'
+        : e.status === 403 ? 'Your account can’t control this server.' : (e.message || 'Something went wrong.');
       w.msg.dataset.kind = 'err';
     } finally {
       w.acting = false;
@@ -460,22 +441,17 @@
         const pill = el('span', { className: 'pill', ariaLive: 'polite' }, el('i', { ariaHidden: 'true' }), el('span'));
         const detail = el('p', { className: 'sdetail' });
         const btn = el('button', { type: 'button' });
-        const lock = el('button', { type: 'button', className: 'ghost', textContent: '🔒 Unlock' });
+        const lock = el('button', { type: 'button', className: 'ghost', textContent: 'Sign in' });
         const actions = el('div', { className: 'actions' }, btn, lock);
         btn.hidden = lock.hidden = true;
-        const input = el('input', { type: 'password', placeholder: 'Admin key', autocomplete: 'off', spellcheck: false, ariaLabel: `Admin key for ${it.name}` });
-        const form = el('form', { className: 'unlockform' }, input, el('button', { type: 'submit', textContent: 'Unlock' }));
-        form.hidden = true;
         const msg = el('p', { className: 'amsg', role: 'status' });
-        const w = { kind: it.status, name: it.name, pill, detail, btn, lock, form, input, msg, data: null };
+        const w = { kind: it.status, name: it.name, pill, detail, btn, lock, msg, data: null };
         btn.addEventListener('click', () => act(w));
-        lock.addEventListener('click', () => { form.hidden = !form.hidden; if (!form.hidden) input.focus(); });
-        form.addEventListener('submit', (e) => { e.preventDefault(); unlock(w); });
-        input.addEventListener('keydown', (e) => { if (e.key === 'Escape') { form.hidden = true; lock.focus(); } });
+        lock.addEventListener('click', () => dlAuth.login(location.href));
         watched.push(w);
         extra.push(
           el('div', { className: 'statusbar' }, el('div', { className: 'sinfo' }, pill, detail), actions),
-          form, msg);
+          msg);
         paintStatus(w, { tone: 'checking', label: 'Checking…', detail: '' });
       }
       if (it.status) card.append(el('a', { className: 'stretch', href: it.path, ariaLabel: `Open ${it.name}` }));
@@ -498,7 +474,25 @@
   const empty = el('p', { className: 'empty', textContent: 'Nothing here. Maybe it hasn’t been built yet.' });
   const footer = el('footer', { textContent: 'Built by AI, Orchestrated by TheDownLowe' });
   document.body.append(el('main', {}, header, ...sections, empty), footer);
-  watch();
+
+  /* who's signed in */
+  const who = el('nav', { className: 'who', ariaLabel: 'Account' });
+  document.body.append(who);
+  const renderWho = () => {
+    const u = dlAuth.user();
+    who.replaceChildren();
+    if (!u) {
+      who.append(el('button', { type: 'button', textContent: 'Sign in', onclick: () => dlAuth.login(location.href) }));
+      return;
+    }
+    const admin = u.groups.includes('admin');
+    who.append(el('span', {}, 'Signed in as ', el('b', { textContent: u.username })));
+    if (admin) who.append(el('a', { href: '/admin/users/', textContent: 'Manage users' }));
+    who.append(el('button', { type: 'button', textContent: 'Sign out', onclick: () => dlAuth.logout() }));
+  };
+
+  // make sure the saved session is still good (refreshing it if needed) before the first status check
+  dlAuth.token().finally(() => { renderWho(); watch(); });
 
   /* spotlight + tilt */
   if (finePointer) {
