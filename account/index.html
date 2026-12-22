@@ -1,4 +1,4 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -83,7 +83,7 @@
 
       <form class="stack" id="mfaStart" style="margin-top:12px">
         <label>Device name
-          <input type="text" id="devName" maxlength="40" placeholder="e.g. Trevor's phone" autocomplete="off">
+          <input type="text" id="devName" name="device-label" maxlength="40" placeholder="e.g. Trevor's phone" autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore="true">
         </label>
         <div class="muted">The name is shown next to this account in your authenticator app, so you can tell devices apart.</div>
         <div><button type="submit" id="mfaStartBtn">Set up authenticator</button></div>
@@ -96,7 +96,7 @@
         <code class="secret" id="secret"></code>
         <form class="stack" id="verifyForm" style="margin-top:12px">
           <label>2. Enter the 6-digit code it shows
-            <input type="text" id="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required>
+            <input type="text" id="code" name="totp-setup-code" data-1p-ignore inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required>
           </label>
           <div class="row">
             <button class="primary" type="submit" id="verifyBtn">Turn on</button>
