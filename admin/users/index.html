@@ -1,4 +1,4 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -50,7 +50,7 @@
   <header>
     <div>
       <h1>User management</h1>
-      <div class="muted"><a href="/">← thedownlowe.com</a></div>
+      <div class="muted"><a href="/">← thedownlowe.com</a> · <a href="/account/">My account</a></div>
     </div>
     <div class="row" id="who"></div>
   </header>
@@ -106,7 +106,7 @@ async function call(method, path, body) {
     body: body ? JSON.stringify(body) : undefined,
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw Object.assign(new Error(data.error || data.message || res.statusText), { status: res.status });
+  if (!res.ok) throw Object.assign(new Error(data.error || data.message || res.statusText), { status: res.status, code: data.code });
   return data;
 }
 
@@ -222,7 +222,11 @@ function gate(text, ...buttons) {
   who.append(el("span", { className: "muted", textContent: u.username }), el("button", { textContent: "Sign out", onclick: () => dlAuth.logout() }));
   if (!u.groups.includes("admin")) { gate("This account isn’t an admin, so it can’t manage users."); return; }
   $("app").hidden = false;
-  try { await load(); } catch (e) { setMsg($("listMsg"), e.status === 401 ? "Your session expired. Sign in again." : e.message, "err"); }
+  try { await load(); }
+  catch (e) {
+    if (e.code === "mfa-required") { $("app").hidden = true; gate(e.message, el("a", { href: "/account/", textContent: "Open my account settings" })); }
+    else setMsg($("listMsg"), e.status === 401 ? "Your session expired. Sign in again." : e.message, "err");
+  }
 })();
 </script>
 </body>

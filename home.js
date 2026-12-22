@@ -487,6 +487,7 @@
     }
     const admin = u.groups.includes('admin');
     who.append(el('span', {}, 'Signed in as ', el('b', { textContent: u.username })));
+    who.append(el('a', { href: '/account/', textContent: 'Account' }));
     if (admin) who.append(el('a', { href: '/admin/users/', textContent: 'Manage users' }));
     who.append(el('button', { type: 'button', textContent: 'Sign out', onclick: () => dlAuth.logout() }));
   };

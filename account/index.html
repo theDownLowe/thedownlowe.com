@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>My account · thedownlowe.com</title>
+<link rel="icon" href="/favicon.ico">
+<style>
+  :root { color-scheme: dark; --bg:#0f1216; --panel:#181d24; --line:#262d37; --text:#e6e9ee; --muted:#8b95a5;
+          --green:#3fb950; --amber:#d29922; --red:#f85149; --blue:#58a6ff; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  main { max-width:620px; margin:0 auto; padding:28px 16px 64px; }
+  header { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:20px; }
+  h1 { font-size:1.4rem; margin:0; }
+  a { color:var(--blue); }
+  .muted { color:var(--muted); font-size:.9rem; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:18px; margin-bottom:16px; }
+  .card h2 { font-size:.8rem; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); margin:0 0 12px; font-weight:600; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .stack { display:grid; gap:10px; max-width:340px; }
+  label { font-size:.85rem; color:var(--muted); display:grid; gap:4px; }
+  input { font:inherit; background:#0b0e12; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:8px 10px; min-width:0; }
+  button { font:inherit; font-size:.9rem; border:1px solid var(--line); background:#222a34; color:var(--text); padding:8px 14px; border-radius:8px; cursor:pointer; }
+  button:hover:not(:disabled) { border-color:var(--blue); }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  button.primary { background:#1f6f33; border-color:#2a8a42; }
+  button.danger { background:#7a2a26; border-color:#a03b36; }
+  :focus-visible { outline:2px solid var(--blue); outline-offset:2px; }
+  .chip { display:inline-block; font-size:.78rem; padding:1px 9px; border-radius:999px; border:1px solid var(--line); color:var(--muted); margin:0 6px 4px 0; }
+  .badge { display:inline-block; font-size:.78rem; font-weight:600; padding:1px 10px; border-radius:999px; border:1px solid var(--line); }
+  .badge.on { color:var(--green); border-color:rgb(63 185 80 / .4); }
+  .badge.off { color:var(--amber); border-color:rgb(210 153 34 / .4); }
+  .msg { min-height:1.3em; font-size:.88rem; margin-top:8px; color:var(--muted); }
+  .msg.err { color:var(--red); } .msg.ok { color:var(--green); }
+  #qr { background:#fff; border-radius:10px; padding:8px; width:max-content; max-width:100%; line-height:0; }
+  #qr svg { width:200px; height:200px; }
+  code.secret { display:block; background:#0b0e12; border:1px solid var(--line); border-radius:8px; padding:8px 10px; font:14px ui-monospace,Consolas,monospace; word-break:break-all; user-select:all; }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>My account</h1>
+      <div class="muted"><a href="/">← thedownlowe.com</a></div>
+    </div>
+    <div class="row" id="who"></div>
+  </header>
+
+  <div id="gate" class="card" hidden></div>
+
+  <div id="app" hidden>
+    <section class="card">
+      <h2>Account</h2>
+      <div><b id="uname"></b></div>
+      <div id="groups" style="margin-top:6px"></div>
+      <div class="row" style="margin-top:10px">
+        <button type="button" id="signoutAll">Sign out of all devices</button>
+      </div>
+      <div class="msg" id="signoutMsg" role="status"></div>
+    </section>
+
+    <section class="card">
+      <h2>Change password</h2>
+      <form class="stack" id="pwForm" autocomplete="off">
+        <label>Current password <input type="password" id="pwOld" autocomplete="current-password" required></label>
+        <label>New password <input type="password" id="pwNew" autocomplete="new-password" minlength="12" required></label>
+        <label>Confirm new password <input type="password" id="pwNew2" autocomplete="new-password" minlength="12" required></label>
+        <div class="muted">At least 12 characters, with upper and lower case, a number and a symbol.</div>
+        <div><button class="primary" type="submit" id="pwBtn">Change password</button></div>
+      </form>
+      <div class="msg" id="pwMsg" role="status"></div>
+    </section>
+
+    <section class="card">
+      <h2>Authenticator app (two-step sign-in)</h2>
+      <div>Status: <span class="badge" id="mfaState">…</span></div>
+      <div class="muted" id="mfaNote" style="margin-top:6px"></div>
+
+      <form class="stack" id="mfaStart" style="margin-top:12px">
+        <label>Device name
+          <input type="text" id="devName" maxlength="40" placeholder="e.g. Trevor's phone" autocomplete="off">
+        </label>
+        <div class="muted">The name is shown next to this account in your authenticator app, so you can tell devices apart.</div>
+        <div><button type="submit" id="mfaStartBtn">Set up authenticator</button></div>
+      </form>
+
+      <div id="mfaVerify" hidden style="margin-top:14px">
+        <div class="muted" style="margin-bottom:8px">1. Scan this code with your authenticator app (Google Authenticator, Authy, 1Password, …).</div>
+        <div id="qr" aria-label="QR code for your authenticator app"></div>
+        <div class="muted" style="margin:10px 0 4px">Can’t scan it? Enter this key instead:</div>
+        <code class="secret" id="secret"></code>
+        <form class="stack" id="verifyForm" style="margin-top:12px">
+          <label>2. Enter the 6-digit code it shows
+            <input type="text" id="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required>
+          </label>
+          <div class="row">
+            <button class="primary" type="submit" id="verifyBtn">Turn on</button>
+            <button type="button" id="cancelBtn">Cancel</button>
+          </div>
+        </form>
+      </div>
+
+      <div class="row" style="margin-top:12px">
+        <button type="button" class="danger" id="mfaOff" hidden>Turn off authenticator</button>
+      </div>
+      <div class="msg" id="mfaMsg" role="status"></div>
+    </section>
+  </div>
+</main>
+
+<script src="/vendor/qrcode.js"></script>
+<script src="/auth.js"></script>
+<script>
+"use strict";
+const IDP = "https://cognito-idp.us-west-2.amazonaws.com/";
+const ISSUER = "thedownlowe.com";
+const $ = (id) => document.getElementById(id);
+const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
+const A = dlAuth.account;
+
+let isAdmin = false;
+let pendingSecret = "";
+let pendingName = "";
+
+// Calls Cognito's self-service API directly with this account's own access token.
+async function idp(target, payload) {
+  const token = await A.token();
+  if (!token) throw Object.assign(new Error("Your session expired. Sign in again."), { code: "Expired" });
+  const res = await fetch(IDP, {
+    method: "POST",
+    headers: { "content-type": "application/x-amz-json-1.1", "x-amz-target": "AWSCognitoIdentityProviderService." + target },
+    body: JSON.stringify({ AccessToken: token, ...payload }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw Object.assign(new Error(friendly(data)), { code: data.__type });
+  return data;
+}
+
+function friendly(d) {
+  switch (d.__type) {
+    case "NotAuthorizedException": return "That didn’t work. Check your current password, or sign in again.";
+    case "InvalidPasswordException": return d.message || "That password doesn’t meet the requirements.";
+    case "CodeMismatchException": return "That code didn’t match. Check your app and try again.";
+    case "EnableSoftwareTokenMFAException": return "That code didn’t match. Check your app and try again.";
+    case "LimitExceededException": case "TooManyRequestsException": return "Too many attempts. Wait a few minutes and try again.";
+    default: return d.message || "Something went wrong.";
+  }
+}
+
+function setMsg(node, text, kind) { node.textContent = text || ""; node.className = "msg" + (kind ? " " + kind : ""); }
+
+function gate(text, ...buttons) {
+  const g = $("gate");
+  g.hidden = false; $("app").hidden = true;
+  g.replaceChildren(el("p", { textContent: text, style: "margin-top:0" }), el("div", { className: "row" }, ...buttons));
+}
+
+/* ---- two-step sign-in state ---- */
+async function loadMfa() {
+  const me = await idp("GetUser", {});
+  const on = (me.UserMFASettingList || []).includes("SOFTWARE_TOKEN_MFA");
+  $("mfaState").textContent = on ? "On" : "Off";
+  $("mfaState").className = "badge " + (on ? "on" : "off");
+  $("mfaStartBtn").textContent = on ? "Replace / rename authenticator" : "Set up authenticator";
+  $("mfaOff").hidden = !on || isAdmin;
+  $("mfaNote").textContent = isAdmin
+    ? (on ? "Admin accounts must keep this on." : "Admin accounts must turn this on before they can manage users.")
+    : (on ? "You’ll be asked for a code each time you sign in." : "Optional. Adds a one-time code from your phone to signing in.");
+  if (on) $("mfaStart").querySelector(".muted").textContent =
+    "Cognito can’t rename a device in place. Replacing it registers a fresh one under the new name, and the old entry in your app stops working.";
+}
+
+function resetEnrol() {
+  pendingSecret = ""; pendingName = "";
+  $("mfaVerify").hidden = true; $("mfaStart").hidden = false;
+  $("qr").replaceChildren(); $("secret").textContent = ""; $("code").value = "";
+}
+
+$("mfaStart").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const name = $("devName").value.trim().slice(0, 40) || "My authenticator";
+  $("mfaStartBtn").disabled = true; setMsg($("mfaMsg"), "Preparing…");
+  try {
+    const r = await idp("AssociateSoftwareToken", {});
+    pendingSecret = r.SecretCode; pendingName = name;
+    const label = `${ISSUER}:${A.user().username} (${name})`;
+    const uri = `otpauth://totp/${encodeURIComponent(label)}?secret=${pendingSecret}&issuer=${encodeURIComponent(ISSUER)}`;
+    const qr = qrcode(0, "M"); qr.addData(uri); qr.make();
+    $("qr").innerHTML = qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true });   // library output: only <rect> shapes
+    $("secret").textContent = pendingSecret;
+    $("mfaStart").hidden = true; $("mfaVerify").hidden = false; $("code").focus();
+    setMsg($("mfaMsg"), "");
+  } catch (err) { setMsg($("mfaMsg"), err.message, "err"); }
+  finally { $("mfaStartBtn").disabled = false; }
+});
+
+$("verifyForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const code = $("code").value.trim();
+  if (!/^\d{6}$/.test(code)) { setMsg($("mfaMsg"), "Enter the 6-digit code.", "err"); return; }
+  $("verifyBtn").disabled = true; setMsg($("mfaMsg"), "Checking…");
+  try {
+    const v = await idp("VerifySoftwareToken", { UserCode: code, FriendlyDeviceName: pendingName });
+    if (v.Status !== "SUCCESS") throw new Error("That code didn’t match. Check your app and try again.");
+    await idp("SetUserMFAPreference", { SoftwareTokenMfaSettings: { Enabled: true, PreferredMfa: true } });
+    const named = pendingName;
+    resetEnrol();
+    $("devName").value = "";
+    await loadMfa();
+    setMsg($("mfaMsg"), `Authenticator turned on as “${named}”.`, "ok");
+  } catch (err) { setMsg($("mfaMsg"), err.message, "err"); }
+  finally { $("verifyBtn").disabled = false; }
+});
+$("cancelBtn").onclick = () => { resetEnrol(); setMsg($("mfaMsg"), ""); };
+
+$("mfaOff").onclick = async () => {
+  if (!confirm("Turn off the authenticator? You’ll sign in with just your password.")) return;
+  setMsg($("mfaMsg"), "Turning off…");
+  try {
+    await idp("SetUserMFAPreference", { SoftwareTokenMfaSettings: { Enabled: false, PreferredMfa: false } });
+    await loadMfa();
+    setMsg($("mfaMsg"), "Authenticator turned off.", "ok");
+  } catch (err) { setMsg($("mfaMsg"), err.message, "err"); }
+};
+
+/* ---- password ---- */
+$("pwForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if ($("pwNew").value !== $("pwNew2").value) { setMsg($("pwMsg"), "The new passwords don’t match.", "err"); return; }
+  $("pwBtn").disabled = true; setMsg($("pwMsg"), "Changing…");
+  try {
+    await idp("ChangePassword", { PreviousPassword: $("pwOld").value, ProposedPassword: $("pwNew").value });
+    $("pwForm").reset();
+    setMsg($("pwMsg"), "Password changed.", "ok");
+  } catch (err) { setMsg($("pwMsg"), err.message, "err"); }
+  finally { $("pwBtn").disabled = false; }
+});
+
+/* ---- sign out everywhere ---- */
+$("signoutAll").onclick = async () => {
+  if (!confirm("Sign out of every device, including this one?")) return;
+  try { await idp("GlobalSignOut", {}); } catch { /* already expired is fine */ }
+  dlAuth.logout();
+};
+
+/* ---- start ---- */
+(async function start() {
+  await A.token();
+  const u = A.user();
+  if (!u) {
+    gate("Sign in to manage your account.", el("button", { className: "primary", textContent: "Sign in", onclick: () => A.login("/account/") }));
+    return;
+  }
+  isAdmin = u.groups.includes("admin");
+  $("who").append(el("span", { className: "muted", textContent: u.username }), el("button", { textContent: "Sign out", onclick: () => dlAuth.logout() }));
+  $("uname").textContent = u.username;
+  $("groups").replaceChildren(...(u.groups.length ? u.groups : ["no groups yet"]).map((g) => el("span", { className: "chip", textContent: g })));
+  $("app").hidden = false;
+  try { await loadMfa(); } catch (err) { setMsg($("mfaMsg"), err.message, "err"); }
+})();
+</script>
+</body>
+</html>

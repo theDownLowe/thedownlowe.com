@@ -10,9 +10,11 @@ Parameters:
     Default: thedownlowe-login
   Mfa:
     Type: String
-    Default: "ON"
+    Default: OPTIONAL
     AllowedValues: [OPTIONAL, "ON"]
-    Description: Set to ON to require an authenticator app for every user.
+    Description: >-
+      OPTIONAL lets each user choose to enrol an authenticator app on /account/ (admins are required to,
+      enforced by the admin API). ON forces everyone to enrol at first sign-in.
 
 Resources:
   UserPool:
@@ -71,6 +73,31 @@ Resources:
         IdToken: minutes
         RefreshToken: hours
 
+  # A second client used only by /account/. Its tokens carry the "aws.cognito.signin.user.admin" scope, which
+  # lets the signed-in user change their own password and authenticator. Regular pages never receive that scope.
+  AccountClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      ClientName: thedownlowe-account
+      UserPoolId: !Ref UserPool
+      GenerateSecret: false
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows: [code]
+      AllowedOAuthScopes: [openid, aws.cognito.signin.user.admin]
+      SupportedIdentityProviders: [COGNITO]
+      CallbackURLs: [!Sub "${SiteOrigin}/auth/callback/"]
+      LogoutURLs: [!Sub "${SiteOrigin}/"]
+      ExplicitAuthFlows: [ALLOW_REFRESH_TOKEN_AUTH]
+      PreventUserExistenceErrors: ENABLED
+      EnableTokenRevocation: true
+      AccessTokenValidity: 30
+      IdTokenValidity: 30
+      RefreshTokenValidity: 8
+      TokenValidityUnits:
+        AccessToken: minutes
+        IdToken: minutes
+        RefreshToken: hours
+
   GroupAdmin:
     Type: AWS::Cognito::UserPoolGroup
     Properties: { UserPoolId: !Ref UserPool, GroupName: admin, Description: "Everything, including user management", Precedence: 0 }
@@ -90,5 +117,6 @@ Resources:
 Outputs:
   UserPoolId: { Value: !Ref UserPool }
   ClientId: { Value: !Ref WebClient }
+  AccountClientId: { Value: !Ref AccountClient }
   Issuer: { Value: !Sub "https://cognito-idp.${AWS::Region}.amazonaws.com/${UserPool}" }
   LoginDomain: { Value: !Sub "${DomainPrefix}.auth.${AWS::Region}.amazoncognito.com" }

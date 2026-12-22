@@ -91,6 +91,17 @@ export const handler = async (event) => {
   const claims = claimsOf(event);
   const me = String(claims.username ?? "").toLowerCase();
   if (!groupsOf(claims).includes("admin")) return json(403, { error: "Admins only" });
+  // Admins can create users and grant access, so they must have two-step sign-in turned on.
+  // (Everyone else may choose; see /account/.)
+  try {
+    const caller = await idp.send(new AdminGetUserCommand({ UserPoolId: POOL, Username: me }));
+    if (!(caller.UserMFASettingList ?? []).includes("SOFTWARE_TOKEN_MFA")) {
+      return json(403, { code: "mfa-required", error: "Turn on your authenticator app in your account settings before managing users." });
+    }
+  } catch (e) {
+    console.error("mfa check failed:", e.name);
+    return json(403, { error: "Could not verify your account" });
+  }
 
   const parts = (event.rawPath ?? "").replace(/^\/admin\/api\/?/, "").split("/").filter(Boolean);
   const [r0, r1, r2] = parts;
