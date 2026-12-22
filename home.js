@@ -91,21 +91,6 @@
   .path { display:flex; justify-content:space-between; align-items:center; font:12px ui-monospace,Consolas,monospace; color:var(--muted); }
   .arrow { transition:transform .25s, color .25s; }
   .card:hover .arrow, .card:focus-visible .arrow { transform:translateX(4px); color:hsl(var(--h) 95% 75%); }
-  .top { display:flex; justify-content:space-between; align-items:flex-start; gap:10px; }
-  .pill { --t:138,148,168; display:inline-flex; align-items:center; gap:7px; max-width:100%; padding:4px 10px 4px 9px;
-          border-radius:999px; font-size:.75rem; font-weight:600; line-height:1.3; white-space:nowrap;
-          color:rgb(var(--t)); background:rgb(var(--t) / .12); border:1px solid rgb(var(--t) / .35);
-          transform:translateZ(30px); }
-  .pill i { width:8px; height:8px; border-radius:50%; background:rgb(var(--t)); flex:none; }
-  .pill[data-tone="online"] { --t:74,222,128; }
-  .pill[data-tone="online"] i { box-shadow:0 0 8px rgb(var(--t) / .9); }
-  .pill[data-tone="busy"] { --t:251,191,36; }
-  .pill[data-tone="busy"] i { animation:pulse 1.2s ease-in-out infinite; }
-  .pill[data-tone="offline"] { --t:148,158,178; }
-  .pill[data-tone="unknown"] { --t:248,113,113; }
-  .pill[data-tone="checking"] i { animation:pulse 1.2s ease-in-out infinite; }
-  @keyframes pulse { 50% { opacity:.3; } }
-  .sdetail { margin:-2px 0 0; min-height:1.3em; font-size:.8rem; color:var(--muted); transform:translateZ(10px); }
   .tools { order:1; display:flex; align-items:center; gap:10px; margin-left:auto; text-transform:none; letter-spacing:0; font-weight:500; }
   .tools .when { font-size:.78rem; color:var(--muted); font-variant-numeric:tabular-nums; }
   .tools button { display:inline-flex; align-items:center; gap:7px; font:inherit; font-size:.8rem; font-weight:600; color:var(--text);
@@ -117,26 +102,53 @@
   .tools svg { width:14px; height:14px; }
   .tools button[aria-busy="true"] svg { animation:spin .8s linear infinite; }
   @keyframes spin { to { rotate:360deg; } }
-  @media (max-width:560px) { .tools .when { display:none; } }  .card.live { cursor:pointer; }
+  @media (max-width:560px) { .tools .when { display:none; } }
+  /* live server tiles */
+  .card.live { cursor:pointer; }
   .card .stretch { position:absolute; inset:0; border-radius:inherit; z-index:1; }
   .card .stretch:focus-visible { outline:2px solid hsl(var(--h) 95% 70%); outline-offset:3px; }
-  /* let clicks fall through the content to the stretched link; only controls stay clickable */
-  .card.live > *:not(.stretch):not(.actions):not(.amsg) { pointer-events:none; }
-  .card.live .top > * { pointer-events:none; }
-  .actions { position:relative; z-index:2; display:flex; transform:translateZ(40px); }
-  .actions[hidden], .amsg:empty { display:none; }
-  .actions button { font:inherit; font-size:.82rem; font-weight:650; cursor:pointer; padding:7px 14px; border-radius:10px;
+  /* clicks fall through the content to the stretched link; only controls stay interactive */
+  .card.live > *:not(.stretch) { pointer-events:none; }
+  .card.live :is(.actions, .actions *, .unlockform, .unlockform *, .amsg) { pointer-events:auto; }
+  .statusbar { --t:138,148,168; position:relative; z-index:2; display:flex; align-items:center; justify-content:space-between; gap:12px;
+               padding:10px 10px 10px 14px; border-radius:12px; background:rgba(0,0,0,.28);
+               border:1px solid rgb(var(--t) / .28); border-left:3px solid rgb(var(--t) / .9);
+               transform:translateZ(20px); transition:border-color .3s; }
+  .statusbar:has([data-tone="online"]) { --t:74,222,128; }
+  .statusbar:has([data-tone="busy"]), .statusbar:has([data-tone="checking"]) { --t:251,191,36; }
+  .statusbar:has([data-tone="checking"]) { --t:138,148,168; }
+  .statusbar:has([data-tone="unknown"]) { --t:248,113,113; }
+  .sinfo { min-width:0; }
+  .pill { display:flex; align-items:center; gap:8px; font-size:.92rem; font-weight:650; line-height:1.3; color:rgb(var(--t)); }
+  .pill i { width:9px; height:9px; border-radius:50%; background:currentColor; flex:none; }
+  .pill[data-tone="online"] i { box-shadow:0 0 8px currentColor; }
+  .pill[data-tone="busy"] i, .pill[data-tone="checking"] i { animation:pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity:.3; } }
+  .sdetail { margin:1px 0 0 17px !important; min-height:1.2em; font-size:.78rem !important; line-height:1.3; color:var(--muted) !important;
+             overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .actions { display:flex; flex:none; }
+  .actions button { font:inherit; font-size:.82rem; font-weight:650; cursor:pointer; padding:7px 14px; border-radius:9px;
                     color:var(--text); border:1px solid var(--line); background:rgba(255,255,255,.06);
                     transition:background .2s, border-color .2s, opacity .2s; }
+  .actions button[hidden] { display:none; }
+  .actions button.ghost { padding:6px 11px; font-weight:550; color:var(--muted); background:transparent; }
+  .actions button.ghost:hover { color:var(--text); border-color:rgba(255,255,255,.28); }
   .actions button[data-mode="start"] { background:rgb(74 222 128 / .14); border-color:rgb(74 222 128 / .45); color:#86efac; }
-  .actions button[data-mode="start"]:hover:not(:disabled) { background:rgb(74 222 128 / .24); }
+  .actions button[data-mode="start"]:hover:not(:disabled) { background:rgb(74 222 128 / .26); }
   .actions button[data-mode="stop"] { background:rgb(248 113 113 / .12); border-color:rgb(248 113 113 / .4); color:#fca5a5; }
-  .actions button[data-mode="stop"]:hover:not(:disabled) { background:rgb(248 113 113 / .22); }
-  .actions button:focus-visible { outline:2px solid #fff; outline-offset:2px; }
+  .actions button[data-mode="stop"]:hover:not(:disabled) { background:rgb(248 113 113 / .24); }
+  .actions button:focus-visible, .unlockform :is(input,button):focus-visible { outline:2px solid #fff; outline-offset:2px; }
   .actions button:disabled { opacity:.55; cursor:default; }
   .actions button[aria-busy="true"] { cursor:progress; }
-  .amsg { position:relative; z-index:2; margin:0; font-size:.78rem; color:var(--muted); transform:translateZ(10px); }
-  .amsg[data-kind="err"] { color:#fca5a5; }  .card.hide { display:none; }
+  .unlockform { position:relative; z-index:2; display:flex; gap:8px; transform:translateZ(20px); }
+  .unlockform[hidden] { display:none; }
+  .unlockform input { flex:1; min-width:0; font:inherit; font-size:.85rem; color:var(--text); padding:7px 10px; border-radius:9px;
+                      border:1px solid var(--line); background:rgba(0,0,0,.3); }
+  .unlockform button { font:inherit; font-size:.82rem; font-weight:650; color:var(--text); padding:7px 12px; border-radius:9px; cursor:pointer;
+                       border:1px solid var(--line); background:rgba(255,255,255,.08); }
+  .amsg { flex:none; position:relative; z-index:2; margin:0 !important; font-size:.78rem !important; color:var(--muted) !important; transform:translateZ(20px); }
+  .amsg:empty { display:none; }
+  .amsg[data-kind="err"] { color:#fca5a5 !important; }  .card.hide { display:none; }
   .empty { display:none; text-align:center; color:var(--muted); margin-top:48px; }
   .empty.show { display:block; }
   footer { position:relative; z-index:1; text-align:center; padding:0 20px 36px; color:var(--muted); font-size:.8rem; }
@@ -242,7 +254,7 @@
   const INTERPRET = {
     p4(s) {
       switch (s.state) {
-        case 'stopped': return { tone: 'offline', label: 'Offline', detail: 'Stopped' };
+        case 'stopped': return { tone: 'offline', label: 'Offline', detail: 'Starts on demand' };
         case 'stopping': return { tone: 'busy', label: 'Stopping…', detail: 'Shutting down' };
         case 'pending': return { tone: 'busy', label: 'Starting…', detail: 'Booting the machine' };
         case 'running':
@@ -256,7 +268,7 @@
     },
     gtnh(s) {
       switch (s.state) {
-        case 'stopped': return { tone: 'offline', label: 'Offline', detail: 'Stopped' };
+        case 'stopped': return { tone: 'offline', label: 'Offline', detail: 'Starts on demand' };
         case 'stopping': return { tone: 'busy', label: 'Stopping…', detail: 'Saving the world' };
         case 'pending': return { tone: 'busy', label: 'Starting…', detail: 'Booting the machine' };
         case 'running': {
@@ -319,7 +331,9 @@
   // control that can't be used right now.
   const paintActions = (w) => {
     const s = w.data, ok = !!(s && s.authorized);
-    w.actions.hidden = !ok;
+    w.btn.hidden = !ok;
+    w.lock.hidden = !s || ok;          // locked: offer the unlock form; unreachable: show nothing
+    if (ok) w.form.hidden = true;
     if (!ok) return;
     const state = s.state;
     const stoppable = state === 'running' || state === 'pending';
@@ -328,10 +342,25 @@
     w.btn.disabled = w.acting || mode === 'wait';
     w.btn.ariaBusy = String(!!w.acting);
     w.btn.textContent = w.acting ? (mode === 'stop' ? 'Stopping…' : 'Starting…')
-      : mode === 'start' ? 'Start server' : mode === 'stop' ? 'Stop server' : 'Please wait…';
-    w.btn.ariaLabel = `${w.btn.textContent} (${w.name})`;
+      : mode === 'start' ? 'Start' : mode === 'stop' ? 'Stop' : 'Wait…';
+    w.btn.ariaLabel = `${mode === 'start' ? 'Start' : mode === 'stop' ? 'Stop' : 'Please wait for'} ${w.name}`;
   };
 
+  const unlock = async (w) => {
+    const key = w.input.value.trim();
+    if (!key) return;
+    try { localStorage.setItem(KEY_STORE[w.kind], key); } catch {}
+    w.msg.textContent = 'Checking key…'; w.msg.dataset.kind = '';
+    await checkOne(w);
+    if (w.data && w.data.authorized) {
+      w.input.value = '';
+      w.msg.textContent = '';
+    } else {
+      try { localStorage.removeItem(KEY_STORE[w.kind]); } catch {}
+      w.msg.textContent = w.data ? 'That key wasn’t accepted.' : 'Couldn’t reach the controller.';
+      w.msg.dataset.kind = 'err';
+    }
+  };
   const act = async (w) => {
     const mode = w.btn.dataset.mode;
     if (w.acting || (mode !== 'start' && mode !== 'stop')) return;
@@ -347,7 +376,7 @@
       w.msg.textContent = mode === 'start' ? 'Starting. This can take a few minutes.' : 'Stopping.';
     } catch (e) {
       if (e.status === 401) { try { localStorage.removeItem(KEY_STORE[w.kind]); } catch {} }
-      w.msg.textContent = e.status === 401 ? 'Key rejected. Unlock it again on the server page.' : (e.message || 'Something went wrong.');
+      w.msg.textContent = e.status === 401 ? 'Key rejected. Unlock again to continue.' : (e.message || 'Something went wrong.');
       w.msg.dataset.kind = 'err';
     } finally {
       w.acting = false;
@@ -413,26 +442,32 @@
       const card = it.status ? el('div', { className: 'card live' }) : el('a', { className: 'card', href: it.path });
       card.style.setProperty('--h', it.hue);
       card.style.setProperty('--d', `${120 + n++ * 70}ms`);
-      const top = el('div', { className: 'top' }, el('div', { className: 'icon', textContent: it.icon, ariaHidden: 'true' }));
       const extra = [];
       if (it.status) {
         const pill = el('span', { className: 'pill', ariaLive: 'polite' }, el('i', { ariaHidden: 'true' }), el('span'));
         const detail = el('p', { className: 'sdetail' });
-        top.append(pill);
-        extra.push(detail);
         const btn = el('button', { type: 'button' });
+        const lock = el('button', { type: 'button', className: 'ghost', textContent: '🔒 Unlock' });
+        const actions = el('div', { className: 'actions' }, btn, lock);
+        btn.hidden = lock.hidden = true;
+        const input = el('input', { type: 'password', placeholder: 'Admin key', autocomplete: 'off', spellcheck: false, ariaLabel: `Admin key for ${it.name}` });
+        const form = el('form', { className: 'unlockform' }, input, el('button', { type: 'submit', textContent: 'Unlock' }));
+        form.hidden = true;
         const msg = el('p', { className: 'amsg', role: 'status' });
-        const actions = el('div', { className: 'actions' }, btn);
-        actions.hidden = true;
-        extra.push(actions, msg);
-        const w = { kind: it.status, name: it.name, pill, detail, btn, msg, actions, data: null };
+        const w = { kind: it.status, name: it.name, pill, detail, btn, lock, form, input, msg, data: null };
         btn.addEventListener('click', () => act(w));
+        lock.addEventListener('click', () => { form.hidden = !form.hidden; if (!form.hidden) input.focus(); });
+        form.addEventListener('submit', (e) => { e.preventDefault(); unlock(w); });
+        input.addEventListener('keydown', (e) => { if (e.key === 'Escape') { form.hidden = true; lock.focus(); } });
         watched.push(w);
-        paintStatus({ pill, detail }, { tone: 'checking', label: 'Checking…', detail: '' });
+        extra.push(
+          el('div', { className: 'statusbar' }, el('div', { className: 'sinfo' }, pill, detail), actions),
+          form, msg);
+        paintStatus(w, { tone: 'checking', label: 'Checking…', detail: '' });
       }
       if (it.status) card.append(el('a', { className: 'stretch', href: it.path, ariaLabel: `Open ${it.name}` }));
       card.append(
-        top,
+        el('div', { className: 'icon', textContent: it.icon, ariaHidden: 'true' }),
         el('h3', { textContent: it.name }),
         el('p', { textContent: it.desc }),
         ...extra,
@@ -487,6 +522,6 @@
     if (e.key === 'Escape') { input.value = ''; applyFilter(); input.blur(); }
   });
   addEventListener('keydown', (e) => {
-    if (e.key === '/' && document.activeElement !== input && !e.metaKey && !e.ctrlKey) { e.preventDefault(); input.focus(); }
+    if (e.key === '/' && !/^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName) && !e.metaKey && !e.ctrlKey) { e.preventDefault(); input.focus(); }
   });
 })();
