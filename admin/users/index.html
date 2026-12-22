@@ -27,9 +27,27 @@
   button.primary { background:#1f6f33; border-color:#2a8a42; }
   button.danger { background:#7a2a26; border-color:#a03b36; }
   :focus-visible { outline:2px solid var(--blue); outline-offset:2px; }
-  .groups { display:flex; gap:6px 14px; flex-wrap:wrap; margin:10px 0; }
-  .groups label { display:inline-flex; gap:6px; align-items:center; font-size:.88rem; cursor:pointer; }
-  .user { border-top:1px solid var(--line); padding:14px 0; }
+  .perms { display:grid; gap:14px; margin:10px 0 4px; }
+  .permcat-title { font-size:.72rem; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); font-weight:600; margin-bottom:4px; }
+  .permlist { display:grid; gap:2px; grid-template-columns:repeat(auto-fill,minmax(250px,1fr)); }
+  .perm { display:grid; grid-template-columns:auto 1fr; gap:0 10px; align-items:start; padding:6px 8px; border-radius:8px; cursor:pointer; }
+  .perm:hover { background:rgb(255 255 255 / .04); }
+  .perm input { grid-row:1 / span 2; margin-top:4px; }
+  .perm .pname { font-size:.92rem; font-weight:600; }
+  .perm .phelp { font-size:.78rem; color:var(--muted); line-height:1.35; }
+  .perm.implied { cursor:default; }
+  .perm.implied .pname, .perm.implied .phelp { opacity:.6; }
+  .perm.implied .ptag { color:var(--green); font-weight:600; font-size:.72rem; margin-left:6px; }
+  details.userperms { margin:10px 0; }
+  details.userperms > summary { cursor:pointer; list-style:none; display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+  details.userperms > summary::-webkit-details-marker { display:none; }
+  details.userperms > summary::before { content:"▸"; color:var(--muted); font-size:.8rem; margin-right:2px; transition:transform .15s; }
+  details.userperms[open] > summary::before { transform:rotate(90deg); }
+  .chip { display:inline-block; font-size:.76rem; padding:1px 9px; border-radius:999px; border:1px solid var(--line); color:var(--text); background:rgb(255 255 255 / .04); }
+  .chip.admin { color:var(--amber); border-color:rgb(210 153 34 / .45); }
+  .chip.none { color:var(--muted); }
+  .toolbar { display:flex; gap:8px; align-items:center; margin:0 0 8px; }
+  .toolbar input { flex:1; max-width:280px; }  .user { border-top:1px solid var(--line); padding:14px 0; }
   .user:first-of-type { border-top:0; padding-top:0; }
   .name { font-weight:650; font-size:1.05rem; }
   .badge { display:inline-block; font-size:.72rem; font-weight:600; padding:1px 8px; border-radius:999px; margin-left:8px; border:1px solid var(--line); color:var(--muted); }
@@ -65,7 +83,7 @@
           <input type="text" id="newName" name="new-person-handle" placeholder="name for the new user" maxlength="20" autocomplete="off" spellcheck="false" aria-label="Name for the new user" data-1p-ignore data-lpignore="true" data-bwignore="true" data-form-type="other">
           <button class="primary" type="submit" id="addBtn">Create</button>
         </div>
-        <div class="groups" id="newGroups"></div>
+        <div id="newGroups"></div>
         <div class="msg" id="addMsg" role="status"></div>
       </form>
       <div class="muted">Usernames are 2–20 letters, numbers or underscores. The new person signs in with a one-time password you share with them, then chooses their own.</div>
@@ -73,6 +91,9 @@
 
     <section class="card">
       <h2>Users <span class="muted" id="count"></span></h2>
+      <div class="toolbar" id="filterBar" hidden>
+        <input type="text" id="userFilter" name="filter-people" placeholder="Filter users" autocomplete="off" spellcheck="false" aria-label="Filter users" data-1p-ignore data-lpignore="true" data-bwignore="true">
+      </div>
       <div id="users"></div>
       <div class="msg" id="listMsg" role="status"></div>
     </section>
@@ -125,16 +146,72 @@ $("pwCopy").onclick = async () => {
 $("pwClose").onclick = () => { $("pwValue").textContent = ""; $("pwDialog").close(); };
 $("pwDialog").addEventListener("close", () => { $("pwValue").textContent = ""; });
 
-function groupBoxes(container, selected, onChange) {
-  container.replaceChildren(...groups.map((g) => {
-    const box = el("input", { type: "checkbox", checked: selected.includes(g.name), value: g.name });
-    if (onChange) box.addEventListener("change", () => onChange(box));
-    const label = el("label", { title: g.description }, box, g.name);
-    return label;
-  }));
-}
-const checked = (container) => [...container.querySelectorAll("input:checked")].map((i) => i.value);
+// ---- permissions ----------------------------------------------------------------------
+// Groups come from the server already labelled and categorised (see describeGroup in the admin API),
+// so a new app or server only needs a new group with a "Category | Label | Help" description.
+const CATEGORY_ORDER = ["System", "Apps", "Servers"];
+const byLabel = (a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: "base" });
 
+function categorised() {
+  const cats = new Map();
+  for (const g of groups) { if (!cats.has(g.category)) cats.set(g.category, []); cats.get(g.category).push(g); }
+  const order = [...cats.keys()].sort((a, b) => {
+    const ia = CATEGORY_ORDER.indexOf(a), ib = CATEGORY_ORDER.indexOf(b);
+    return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.localeCompare(b);
+  });
+  return order.map((name) => ({ name, items: cats.get(name).sort(byLabel) }));
+}
+
+// Renders the permission checkboxes into `container`. Ticking Administrator shows everything else as
+// "included" (their saved membership is left alone). Returns { get() } with the explicitly ticked groups.
+function permissionPicker(container, selected, { onChange, lockAdmin = false } = {}) {
+  const sel = new Set(selected);
+  container.className = "perms";
+  const boxes = new Map(), rows = new Map();
+
+  const paint = () => {
+    const admin = sel.has("admin");
+    for (const [name, row] of rows) {
+      const implied = admin && name !== "admin";
+      row.classList.toggle("implied", implied);
+      boxes.get(name).disabled = implied || (name === "admin" && lockAdmin);
+      row.querySelector(".ptag").hidden = !implied;
+    }
+  };
+
+  container.replaceChildren(...categorised().map((cat) => el("div", {},
+    el("div", { className: "permcat-title", textContent: cat.name }),
+    el("div", { className: "permlist" }, ...cat.items.map((g) => {
+      const box = el("input", { type: "checkbox", checked: sel.has(g.name), value: g.name });
+      box.addEventListener("change", () => {
+        box.checked ? sel.add(g.name) : sel.delete(g.name);
+        paint();
+        if (onChange) onChange([...sel]);
+      });
+      const tag = el("span", { className: "ptag", textContent: "included with Administrator", hidden: true });
+      const row = el("label", { className: "perm", title: lockAdmin && g.name === "admin" ? "You can't remove your own admin access" : "" },
+        box,
+        el("span", { className: "pname", textContent: g.label }, tag),
+        el("span", { className: "phelp", textContent: g.help }));
+      boxes.set(g.name, box); rows.set(g.name, row);
+      return row;
+    })))));
+  paint();
+  return { get: () => [...sel] };
+}
+
+// One-line summary of what someone can do, shown even when the editor is collapsed.
+function permissionChips(selected) {
+  const have = new Set(selected);
+  const known = new Map(groups.map((g) => [g.name, g]));
+  if (have.has("admin")) return [el("span", { className: "chip admin", textContent: "Administrator · everything" })];
+  const chips = [...have].map((n) => known.get(n) || { name: n, label: n, category: "Other" })
+    .sort((a, b) => (CATEGORY_ORDER.indexOf(a.category) + 1 || 99) - (CATEGORY_ORDER.indexOf(b.category) + 1 || 99) || byLabel(a, b))
+    .map((g) => el("span", { className: "chip", textContent: g.label, title: g.category }));
+  return chips.length ? chips : [el("span", { className: "chip none", textContent: "No access yet" })];
+}
+
+let newPicker = null;
 function badge(u) {
   if (!u.enabled) return el("span", { className: "badge off", textContent: "Disabled" });
   if (u.status === "FORCE_CHANGE_PASSWORD") return el("span", { className: "badge wait", textContent: "Hasn’t signed in yet" });
@@ -145,14 +222,15 @@ function badge(u) {
 function userRow(u) {
   const isMe = u.username.toLowerCase() === me.username.toLowerCase();
   const msg = el("div", { className: "msg", role: "status" });
-  const boxes = el("div", { className: "groups" });
-  groupBoxes(boxes, u.groups, async () => {
-    const want = checked(boxes);
+  const boxes = el("div");
+  const chips = el("span", { className: "row" }, ...permissionChips(u.groups));
+  const picker = permissionPicker(boxes, u.groups, { lockAdmin: isMe, onChange: async (want) => {
+    chips.replaceChildren(...permissionChips(want));
     setMsg(msg, "Saving…");
     try { await call("PUT", `/users/${encodeURIComponent(u.username)}/groups`, { groups: want }); setMsg(msg, "Saved", "ok"); }
     catch (e) { setMsg(msg, e.message, "err"); await load(); }
-  });
-
+  } });
+  const perms = el("details", { className: "userperms" }, el("summary", {}, el("span", { className: "muted", textContent: "Access:" }), chips), boxes);
   const run = (fn) => async () => { try { await fn(); } catch (e) { setMsg(msg, e.message, "err"); } };
   const enc = encodeURIComponent(u.username);
   const reset = el("button", { type: "button", textContent: "Reset password", onclick: run(async () => {
@@ -179,14 +257,26 @@ function userRow(u) {
 
   const head = el("div", {}, el("span", { className: "name", textContent: u.username }), badge(u));
   if (isMe) head.append(el("span", { className: "muted", textContent: "  (you)" }));
-  return el("div", { className: "user" }, head, boxes, el("div", { className: "acts" }, reset, recreate, toggle, del), msg);
+  const row = el("div", { className: "user" }, head, perms, el("div", { className: "acts" }, reset, recreate, toggle, del), msg);
+  row.dataset.name = u.username.toLowerCase();
+  return row;
 }
+
+function applyFilter() {
+  const q = $("userFilter").value.trim().toLowerCase();
+  for (const row of $("users").children) row.hidden = !!q && !row.dataset.name.includes(q);
+}
+$("userFilter").addEventListener("input", applyFilter);
 
 async function load() {
   const data = await call("GET", "/users");
   groups = data.groups;
-  if (!$("newGroups").children.length) groupBoxes($("newGroups"), [], null);
-  $("users").replaceChildren(...data.users.map(userRow));
+  if (!newPicker) newPicker = permissionPicker($("newGroups"), []);
+  // administrators first, then everyone else A–Z
+  const users = [...data.users].sort((a, b) => (b.groups.includes("admin") - a.groups.includes("admin")) || a.username.localeCompare(b.username));
+  $("users").replaceChildren(...users.map(userRow));
+  $("filterBar").hidden = users.length < 7;
+  applyFilter();
   $("count").textContent = `(${data.users.length})`;
   setMsg($("listMsg"), "");
 }
@@ -197,9 +287,9 @@ $("addForm").addEventListener("submit", async (e) => {
   if (!username) return;
   $("addBtn").disabled = true; setMsg($("addMsg"), "Creating…");
   try {
-    const r = await call("POST", "/users", { username, groups: checked($("newGroups")) });
+    const r = await call("POST", "/users", { username, groups: newPicker.get() });
     $("newName").value = "";
-    groupBoxes($("newGroups"), [], null);
+    newPicker = permissionPicker($("newGroups"), []);
     setMsg($("addMsg"), `Created ${r.username}.`, "ok");
     showPassword("Temporary password", r.username, r.temporaryPassword);
     await load();

@@ -98,21 +98,23 @@ Resources:
         IdToken: minutes
         RefreshToken: hours
 
+  # Group descriptions are read by the admin page as "Category | Label | Help text", so a new group only needs a
+  # description in that format to show up in the right section with a friendly name.
   GroupAdmin:
     Type: AWS::Cognito::UserPoolGroup
-    Properties: { UserPoolId: !Ref UserPool, GroupName: admin, Description: "Everything, including user management", Precedence: 0 }
+    Properties: { UserPoolId: !Ref UserPool, GroupName: admin, Description: "System | Administrator | Everything: manage users, plus full access to every app and server", Precedence: 0 }
   GroupMovies:
     Type: AWS::Cognito::UserPoolGroup
-    Properties: { UserPoolId: !Ref UserPool, GroupName: movies, Description: "Movie Lounge", Precedence: 10 }
+    Properties: { UserPoolId: !Ref UserPool, GroupName: movies, Description: "Apps | Movie Lounge | Sign in, vote, comment and manage your own picks", Precedence: 10 }
   GroupJaxon:
     Type: AWS::Cognito::UserPoolGroup
-    Properties: { UserPoolId: !Ref UserPool, GroupName: jaxon-owner, Description: "Edit Jaxon's Treasures", Precedence: 10 }
+    Properties: { UserPoolId: !Ref UserPool, GroupName: jaxon-owner, Description: "Apps | Jaxon's Treasures | Owner access to inventory, carts and sales", Precedence: 10 }
   GroupGtnh:
     Type: AWS::Cognito::UserPoolGroup
-    Properties: { UserPoolId: !Ref UserPool, GroupName: server-gtnh, Description: "Start/stop the GTNH server", Precedence: 10 }
+    Properties: { UserPoolId: !Ref UserPool, GroupName: server-gtnh, Description: "Servers | GT: New Horizons | Start and stop the Minecraft server", Precedence: 10 }
   GroupP4:
     Type: AWS::Cognito::UserPoolGroup
-    Properties: { UserPoolId: !Ref UserPool, GroupName: server-p4, Description: "Start/stop and manage Perforce", Precedence: 10 }
+    Properties: { UserPoolId: !Ref UserPool, GroupName: server-p4, Description: "Servers | Perforce | Start, stop and configure the Perforce server", Precedence: 10 }
 
 Outputs:
   UserPoolId: { Value: !Ref UserPool }

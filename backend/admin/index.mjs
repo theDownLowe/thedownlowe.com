@@ -39,11 +39,23 @@ function tempPassword() {
   return chars.join("");
 }
 
-async function knownGroups() {
-  const res = await idp.send(new ListGroupsCommand({ UserPoolId: POOL, Limit: 60 }));
-  return (res.Groups ?? []).map((g) => ({ name: g.GroupName, description: g.Description ?? "" }));
+// Group descriptions are written as "Category | Label | Help text". Anything that doesn't follow that
+// format still works: it lands under "Other" and uses its group name as the label.
+function describeGroup(g) {
+  const parts = String(g.Description ?? "").split("|").map((s) => s.trim());
+  const structured = parts.length >= 3 && parts[0] && parts[1];
+  return {
+    name: g.GroupName,
+    category: structured ? parts[0] : "Other",
+    label: structured ? parts[1] : g.GroupName,
+    help: structured ? parts.slice(2).join(" | ") : (g.Description ?? ""),
+  };
 }
 
+async function knownGroups() {
+  const res = await idp.send(new ListGroupsCommand({ UserPoolId: POOL, Limit: 60 }));
+  return (res.Groups ?? []).map(describeGroup);
+}
 async function userGroups(username) {
   const res = await idp.send(new AdminListGroupsForUserCommand({ UserPoolId: POOL, Username: username }));
   return (res.Groups ?? []).map((g) => g.GroupName).sort();
