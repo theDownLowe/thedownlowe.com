@@ -31,11 +31,11 @@ Resources:
         AllowAdminCreateUserOnly: true      # no public sign-up; the admin creates every account
       Policies:
         PasswordPolicy:
-          MinimumLength: 12
-          RequireLowercase: true
-          RequireUppercase: true
-          RequireNumbers: true
-          RequireSymbols: true
+          MinimumLength: 8                  # length over complexity; no forced symbol/case rules
+          RequireLowercase: false
+          RequireUppercase: false
+          RequireNumbers: false
+          RequireSymbols: false
           TemporaryPasswordValidityDays: 3
       MfaConfiguration: !Ref Mfa
       EnabledMfas: [SOFTWARE_TOKEN_MFA]

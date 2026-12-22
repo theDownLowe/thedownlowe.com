@@ -68,9 +68,9 @@
       <h2>Change password</h2>
       <form class="stack" id="pwForm" autocomplete="off">
         <label>Current password <input type="password" id="pwOld" autocomplete="current-password" required></label>
-        <label>New password <input type="password" id="pwNew" autocomplete="new-password" minlength="12" required></label>
-        <label>Confirm new password <input type="password" id="pwNew2" autocomplete="new-password" minlength="12" required></label>
-        <div class="muted">At least 12 characters, with upper and lower case, a number and a symbol.</div>
+        <label>New password <input type="password" id="pwNew" autocomplete="new-password" minlength="8" required></label>
+        <label>Confirm new password <input type="password" id="pwNew2" autocomplete="new-password" minlength="8" required></label>
+        <div class="muted">At least 8 characters. Longer is better: a few random words work well.</div>
         <div><button class="primary" type="submit" id="pwBtn">Change password</button></div>
       </form>
       <div class="msg" id="pwMsg" role="status"></div>
