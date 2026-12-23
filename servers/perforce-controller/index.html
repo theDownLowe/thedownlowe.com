@@ -89,14 +89,6 @@ p4 login</pre>
     <div class="msg" id="hoursMsg" role="status"></div>
   </section>
 
-  <section class="card" id="credCard" hidden>
-    <h2>Super user</h2>
-    <div class="row">
-      <code class="addr" id="superUser">&mdash;</code>
-    </div>
-    <div class="hint">Log in as this user with <code>p4 login</code>. New users are created by the super user with <code>p4 user -f name</code>.</div>
-  </section>
-
   <section class="card" id="authCard">
     <h2>Controls</h2>
     <div class="row" id="lockedRow">
@@ -200,13 +192,10 @@ function render(s) {
 
   $("adminActions").hidden = !authed;
   $("hoursCard").hidden = !authed;
-  $("credCard").hidden = !authed;
   $("lockedRow").hidden = authed;
   $("unlockedRow").hidden = !authed;
   if (adminKey && !authed) setMsg($("authMsg"), "That key was not accepted.", "err");
   else if (authed) setMsg($("authMsg"), "");
-
-  $("superUser").textContent = s.superUser || "\u2014";
 
   $("hours").disabled = !authed;
   $("btnHours").disabled = !authed || acting;
