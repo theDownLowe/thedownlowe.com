@@ -1,4 +1,4 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -92,26 +92,25 @@ p4 login</pre>
   <section class="card" id="authCard">
     <h2>Controls</h2>
     <div class="row" id="lockedRow">
-      <input type="password" id="key" placeholder="Admin key" autocomplete="current-password" spellcheck="false">
-      <button id="btnUnlock" type="button">Unlock</button>
+      <span>Sign in to control this server.</span>
+      <button id="btnUnlock" type="button">Sign in</button>
     </div>
     <div class="row" id="unlockedRow" hidden>
-      <span>Controls unlocked on this device.</span>
-      <button id="btnLock" type="button">Lock</button>
+      <span id="unlockedLabel">Signed in.</span>
+      <button id="btnLock" type="button">Sign out</button>
     </div>
     <div class="msg" id="authMsg" role="status"></div>
   </section>
 
   <footer>Status refreshes every 10 seconds while this tab is open.</footer>
 </main>
+<script src="/auth.js"></script>
 <script>
 "use strict";
-const API = "https://ynnitslznt43globekyra7yaea0oijri.lambda-url.us-west-2.on.aws".replace(/\/+$/, "");
+const API = "https://pujum14h27.execute-api.us-west-2.amazonaws.com/servers/p4";
 const POLL_MS = 10000;
-const KEY_STORE = "p4-admin-key";
 
 const $ = (id) => document.getElementById(id);
-let adminKey = localStorage.getItem(KEY_STORE) || "";
 let timer = null;
 let busy = false;
 let acting = false;
@@ -120,9 +119,8 @@ let last = null;
 
 async function api(path, { method = "GET", body } = {}) {
   const headers = {};
-  if (adminKey) headers["x-admin-key"] = adminKey;
   if (body) headers["content-type"] = "application/json";
-  const res = await fetch(API + path, {
+  const res = await dlAuth.fetch(API + path, {
     method, headers, cache: "no-store",
     body: body ? JSON.stringify(body) : undefined,
   });
@@ -192,10 +190,15 @@ function render(s) {
 
   $("adminActions").hidden = !authed;
   $("hoursCard").hidden = !authed;
-  $("lockedRow").hidden = authed;
-  $("unlockedRow").hidden = !authed;
-  if (adminKey && !authed) setMsg($("authMsg"), "That key was not accepted.", "err");
-  else if (authed) setMsg($("authMsg"), "");
+  const me = dlAuth.user();
+  $("lockedRow").hidden = !!me;
+  $("unlockedRow").hidden = !me;
+  if (me) {
+    $("unlockedLabel").textContent = authed ? `Signed in as ${me.username}.`
+      : `Signed in as ${me.username}, but this account can't control this server.`;
+  }
+  setMsg($("authMsg"), "");
+
 
   $("hours").disabled = !authed;
   $("btnHours").disabled = !authed || acting;
@@ -205,11 +208,17 @@ function render(s) {
   $("updated").textContent = "updated " + new Date().toLocaleTimeString();
 }
 
+async function fetchStatus() {
+  if (!dlAuth.user()) return api("/status");
+  try { return await api("/admin/status"); }
+  catch (e) { if (e.status === 401) return api("/status"); throw e; }   // expired session: show the public view
+}
+
 async function poll() {
   if (busy) return;
   busy = true;
   try {
-    render(await api("/status"));
+    render(await fetchStatus());
   } catch (e) {
     $("updated").textContent = "can't reach the controller (" + e.message + ")";
   } finally {
@@ -230,10 +239,8 @@ async function act(path, body, msgEl, okText) {
     const r = await api(path, { method: "POST", body });
     setMsg(msgEl, okText || r.message, "ok");
   } catch (e) {
-    if (e.status === 401) {
-      adminKey = "";
-      localStorage.removeItem(KEY_STORE);
-      setMsg(msgEl, "Key rejected. Unlock again.", "err");
+    if (e.status === 401 || e.status === 403) {
+      setMsg(msgEl, e.status === 401 ? "Your session expired. Sign in again." : "This account can't do that.", "err");
     } else {
       setMsg(msgEl, e.message, "err");
     }
@@ -275,20 +282,8 @@ $("btnHours").onclick = async () => {
 };
 $("hours").oninput = () => { hoursDirty = true; };
 $("copyAddr").onclick = () => copyText($("addr").textContent, $("copyAddr"));
-$("btnUnlock").onclick = async () => {
-  adminKey = $("key").value.trim();
-  if (!adminKey) return;
-  localStorage.setItem(KEY_STORE, adminKey);
-  $("key").value = "";
-  await poll();
-  if (!last || !last.authorized) localStorage.removeItem(KEY_STORE);
-};
-$("key").onkeydown = (e) => { if (e.key === "Enter") $("btnUnlock").click(); };
-$("btnLock").onclick = () => {
-  adminKey = "";
-  localStorage.removeItem(KEY_STORE);
-  poll();
-};
+$("btnUnlock").onclick = () => dlAuth.login(location.href);
+$("btnLock").onclick = () => dlAuth.logout();
 document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
 
 poll();

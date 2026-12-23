@@ -2,7 +2,7 @@
 Perforce server controller API (Lambda Function URL, Python 3.12).
 
   GET  /status   public   instance state, whether p4d is listening, shutoff time.
-                          Adds superUser and password when x-admin-key is valid.
+                          Adds superUser for permitted users.
   POST /start    admin    start the EC2 instance
   POST /stop     admin    stop the EC2 instance (the OS stops p4d first)
   POST /config   admin    {"stopAfterHours": 0..24}  (0 disables the auto-stop)
@@ -28,7 +28,6 @@ ALLOWED_GROUPS = {"admin", os.environ.get("ALLOWED_GROUP", "server-p4")}
 HOSTNAME = os.environ.get("SERVER_HOSTNAME", "")
 SUPER_USER = os.environ.get("SUPER_USER", "super")
 PARAM_STOP_HOURS = os.environ.get("PARAM_STOP_HOURS", "/p4-thedownlowe/stop-after-hours")
-PARAM_PASSWORD = os.environ.get("PARAM_PASSWORD", "/p4-thedownlowe/super-password")
 PARAM_TIMER_STARTED = os.environ.get(
     "PARAM_TIMER_STARTED", PARAM_STOP_HOURS.rsplit("/", 1)[0] + "/timer-started")
 DEFAULT_STOP_HOURS = int(os.environ.get("DEFAULT_STOP_HOURS", "4"))
@@ -119,15 +118,6 @@ def get_stop_hours():
     return value
 
 
-def get_password():
-    try:
-        return ssm.get_parameter(Name=PARAM_PASSWORD)["Parameter"]["Value"]
-    except Exception as e:
-        if not _missing(e):
-            print("password read failed:", type(e).__name__)
-        return None
-
-
 def as_datetime(value):
     if isinstance(value, datetime):
         return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
@@ -195,7 +185,6 @@ def status(admin):
         body["p4dUp"] = True
     if admin:
         body["superUser"] = SUPER_USER
-        body["password"] = get_password()
     return respond(200, body)
 
 
